@@ -7,6 +7,8 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
+**New in v0.17.0:** abroad, every time follows the phone. Plan steps, Ease-off/Boost times and Run in CamAPS used Irish time while the phone showed local time (Riga is 2 h ahead); they now show phone time, with the Irish time beside "planned". Food and drinks logged abroad land at the right time in the diary (they were 2 h late).
+
 **New in v0.16.1:** **Run in CamAPS** is back on the plan (v0.16.0 left it out by mistake): FX Watcher fills the bolus calculator in CamAPS's own words, the card says when the bolus was delivered, and the plan's carbs go to FX Watcher's carb widget.
 
 **v0.16.0:** planning a meal keeps going when you switch apps, the screen goes off or you reopen Meal Log: nothing is lost and you don't have to start again. While it works and you're in another app, a small bubble shows the clock (drag it anywhere, tap to open, long-press to hide it). When it's ready Meal Log pops back up if the screen is on, with a silent "Meal plan ready" notification either way.

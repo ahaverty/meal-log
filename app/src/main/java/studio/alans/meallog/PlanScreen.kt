@@ -662,7 +662,8 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
 
     Text(pl.asked.lines().first(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
         maxLines = 2, overflow = TextOverflow.Ellipsis)
-    val facts = listOfNotNull(cv.glucose?.let { "Glucose $it" }, cv.mealType?.let { "$it meal" }, "planned ${Api.hhmm(pl.madeAt)}")
+    val facts = listOfNotNull(cv.glucose?.let { "Glucose $it" }, cv.mealType?.let { "$it meal" }, "planned ${Api.hhmm(pl.madeAt)}",
+        Api.irishNote(pl.madeAt))
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
 
@@ -861,7 +862,7 @@ private fun StepRow(st: CamapsStep, eat: String) {
 private fun PlanDetails(pl: Plan) {
     val c = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    val blocks = pl.text.replace("**", "").split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+    val blocks = (Api.localClocks(pl.text, pl.madeAt) ?: "").replace("**", "").split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
         // Never show the planner's raw JSON line, even if the server couldn't read it (12 Nov).
         .filterNot { it.startsWith("{") && it.endsWith("}") }
     val structured = (pl.camaps?.optJSONArray("steps")?.length() ?: 0) > 0

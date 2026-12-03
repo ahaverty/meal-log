@@ -71,7 +71,9 @@ object Camaps {
             val arr = j.optJSONArray("steps")
             val steps = (0 until (arr?.length() ?: 0)).mapNotNull { i -> arr!!.optJSONObject(i)?.let(::step) }
             if (steps.isNotEmpty()) return CamapsView(j.s("glucose"), j.s("meal_type"),
-                if (pl.shiftMs == 0L) steps else steps.map { moved(it, pl.shiftMs) }, j.s("question"),
+                // The planner writes Irish clock times; abroad they move to phone time (3 Dec 2026, Riga).
+                (pl.shiftMs + Api.awayMs(pl.madeAt)).let { sh -> if (sh == 0L) steps else steps.map { moved(it, sh) } },
+                Api.localClocks(j.s("question"), pl.madeAt),
                 j.s("confidence"), range(j), asks(j), j.s("need"))
         }
         return fallback(pl)

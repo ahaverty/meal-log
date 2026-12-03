@@ -144,7 +144,7 @@ class Api(c: Context) {
                 s.getJSONArray("items").objects().map(Food::of))
         }
         val today = j.optJSONArray("today").objects().map {
-            Logged(it.optString("time"), it.optString("name"), it.optDouble("carbs", 0.0))
+            Logged(localClocks(it.optString("time")) ?: "", it.optString("name"), it.optDouble("carbs", 0.0))
         }
         return Guesses(j.optString("meal_type"), gs, today)
     }
@@ -172,7 +172,8 @@ class Api(c: Context) {
 
     /** Starts a meal plan (text and/or a JPEG); session continues an earlier one. Returns the job id. */
     suspend fun plan(text: String, jpeg: ByteArray?, session: String?, eatInMin: Int?): String {
-        val j = JSONObject().put("text", text)
+        // the phone's zone, so the planner knows when he is abroad (it still plans in Irish time)
+        val j = JSONObject().put("text", text).put("tz", java.util.TimeZone.getDefault().id)
         if (eatInMin != null) j.put("eat_in_min", eatInMin)
         if (jpeg != null) j.put("image_b64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
         if (session != null) j.put("session", session)
@@ -224,8 +225,30 @@ class Api(c: Context) {
     }
 
     companion object {
-        fun stamp(ms: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(ms))
+        /** The server (nutrition system, Nightscout, pump data) keeps Irish time, wherever the phone is. */
+        val HOME_TZ: java.util.TimeZone = java.util.TimeZone.getTimeZone("Europe/Dublin")
+        /** A time for the server: Irish time (3 Dec 2026: Riga stamps landed 2 h late in the diary). */
+        fun stamp(ms: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = HOME_TZ }.format(Date(ms))
+        /** A server "yyyy-MM-dd HH:mm" (Irish time) back to a moment. */
+        fun parseStamp(s: String?): Long? = runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = HOME_TZ }.parse(s!!)!!.time }.getOrNull()
+        /** A clock time to show him: phone time, so it matches the phone's own clock abroad. */
         fun hhmm(ms: Long): String = SimpleDateFormat("HH:mm", Locale.US).format(Date(ms))
+        /** The same moment in Irish time. */
+        fun hhmmIrish(ms: Long): String = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = HOME_TZ }.format(Date(ms))
+        /** Phone time minus Irish time at [ms] (0 at home, +2 h in Riga in winter). */
+        fun awayMs(ms: Long = System.currentTimeMillis()): Long =
+            (java.util.TimeZone.getDefault().getOffset(ms) - HOME_TZ.getOffset(ms)).toLong()
+        /** Irish "HH:MM" times the server wrote (two-digit hours only, so a 1:10 ratio is left alone) to phone time. */
+        fun localClocks(s: String?, ms: Long = System.currentTimeMillis()): String? {
+            val d = awayMs(ms); if (s == null || d == 0L) return s
+            return s.replace(Regex("""(?<!\d)([01]\d|2[0-3]):([0-5]\d)(?!\d)""")) { m ->
+                val mins = ((m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt() + d / 60_000L) % 1440 + 1440) % 1440
+                "%02d:%02d".format(mins / 60, mins % 60)
+            }
+        }
+        /** "phone time, Ireland 22:31" when abroad, else null. */
+        fun irishNote(ms: Long): String? = if (awayMs(ms) == 0L) null else "phone time (Irish ${hhmmIrish(ms)})"
     }
 }
 

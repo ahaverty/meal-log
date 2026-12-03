@@ -173,7 +173,8 @@ object Drinks {
             val tonight = j.optJSONObject("tonight")?.optJSONArray("drinks").objects()
             var list = had(app)
             val known = list.flatMap { it.entryIds }.toSet()
-            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+            // the server's times are Irish time
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).apply { timeZone = Api.HOME_TZ }
             val added = tonight.filter { it.optString("id") !in known }.mapNotNull { e ->
                 val at = runCatching { fmt.parse(e.optString("at"))!!.time }.getOrNull() ?: return@mapNotNull null
                 // one we sent that the server answered without ids: same minute, same name
