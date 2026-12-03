@@ -83,6 +83,8 @@ class Api(c: Context) {
         val u = (prefs.url + path).toHttpUrl().newBuilder()
         query.forEach { (k, v) -> u.addQueryParameter(k, v) }
         val b = Request.Builder().url(u.build()).header("Authorization", "Bearer ${prefs.token}")
+            // the server keeps Home Assistant's "Alan time zone" in step with the phone (abroad)
+            .header("X-Phone-TZ", java.util.TimeZone.getDefault().id)
         if (prefs.cfId.isNotBlank()) {
             b.header("CF-Access-Client-Id", prefs.cfId).header("CF-Access-Client-Secret", prefs.cfSecret)
         }
