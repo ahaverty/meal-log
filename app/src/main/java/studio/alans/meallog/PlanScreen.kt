@@ -131,11 +131,11 @@ fun PlanScreen(start: PlanStart?) {
             if (p.planJson.isNotBlank()) Plan.of(JSONObject(p.planJson)).takeIf { fresh(it) } else null
         }.getOrNull())
     }
-    var busy by remember { mutableStateOf(false) }
-    var asking by remember { mutableStateOf<String?>(null) }
-    var stages by remember { mutableStateOf<List<String>>(emptyList()) }
-    var startedAt by remember { mutableStateOf(0L) }
-    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // The run itself lives in PlanRun (a foreground service holds it up), so leaving the app, the screen
+    // going off or Android rebuilding this page no longer loses it (Alan, 3 Dec 2026).
+    val run = PlanRun.state.collectAsState().value
+    val busy = run?.busy == true
+    val finished = PlanRun.finished.collectAsState().value
     // Voice: the words land after whatever was already typed, live as he talks.
     var voiceBase by remember { mutableStateOf<String?>(null) }
     val voice = rememberVoice { said, partial ->
@@ -179,24 +179,23 @@ fun PlanScreen(start: PlanStart?) {
         val img = if (said != null) null else photo
         if (t.isEmpty() && img == null) return
         val previous = plan
-        busy = true; error = null
-        asking = t.ifEmpty { "Photo" }
-        stages = emptyList(); startedAt = System.currentTimeMillis()
-        val asked = if (previous == null) asking!! else previous.asked + "\n" + asking!!
-        job = scope.launch {
-            runCatching {
-                api.planResult(api.plan(t, img?.let(::jpeg), previous?.session, if (previous == null) eatIn
-                    else previous.takeIf { it.shiftMs != 0L }?.let { ((it.eatAt - System.currentTimeMillis()) / 60_000L).toInt().coerceIn(0, 240) }),
-                    asked) { stages = it }
-            }.onSuccess { pl ->
-                if (previous != null) Reminders.open(c).filter { it.setAt >= previous.madeAt - 5000 }.forEach { Reminders.cancel(c, it.id) }
-                arm(c, pl)
-                plan = pl; field = TextFieldValue(""); photo = null
-                p.planJson = pl.json().toString(); p.planAt = pl.madeAt
-                p.planSummary = pl.summary; p.planCarbs = (pl.carbs ?: -1.0).toFloat()
-            }.onFailure { if (it !is kotlinx.coroutines.CancellationException) error = it.message }
-            busy = false; asking = null; job = null
-        }
+        error = null
+        PlanRun.start(c, t, img?.let(::jpeg), previous, if (previous == null) eatIn
+            else previous.takeIf { it.shiftMs != 0L }?.let { ((it.eatAt - System.currentTimeMillis()) / 60_000L).toInt().coerceIn(0, 240) })
+    }
+    // A run finished (here or while he was away): the saved plan is the answer.
+    LaunchedEffect(finished) {
+        if (finished == 0) return@LaunchedEffect
+        val pl = runCatching { Plan.of(JSONObject(p.planJson)) }.getOrNull()?.takeIf { fresh(it) } ?: return@LaunchedEffect
+        if (plan?.madeAt != pl.madeAt) { plan = pl; field = TextFieldValue(""); photo = null }
+    }
+    // It failed: say why and give him his words back to try again.
+    LaunchedEffect(run?.error) {
+        val r = run ?: return@LaunchedEffect
+        val e = r.error ?: return@LaunchedEffect
+        error = e
+        if (field.text.isBlank() && r.text.isNotBlank()) field = TextFieldValue(r.text, TextRange(r.text.length))
+        PlanRun.dismissError()
     }
 
     // He started cooking and is eating later than he said: the plan and its reminders move with him.
@@ -238,8 +237,8 @@ fun PlanScreen(start: PlanStart?) {
         }
 
         if (busy) {
-            PlanProgress(asking.orEmpty(), stages, startedAt, photoSent = asking == "Photo" || stages.firstOrNull() == "Looking at the photo",
-                reply = plan != null, onCancel = { job?.cancel() })
+            PlanProgress(run!!.asking, run.stages, run.startedAt, photoSent = run.photo || run.stages.firstOrNull() == "Looking at the photo",
+                reply = run.reply, onCancel = { PlanRun.cancel(c) })
             return@Column
         }
         photo?.let { b ->
@@ -550,7 +549,7 @@ private fun fresh(pl: Plan): Boolean =
     System.currentTimeMillis() < pl.eatAt + 60 * 60_000L
 
 /** Arms the plan's reminders: the bolus (or a 10 min "did you bolus?" check when it's now) and later steps. */
-private fun arm(c: android.content.Context, pl: Plan) {
+internal fun armPlan(c: android.content.Context, pl: Plan) {
     val what = listOfNotNull(pl.summary.takeIf { it.isNotBlank() }, pl.carbs?.let { "${it.toInt()} g" }).joinToString(", ")
     val b = pl.bolusInMin
     if (b != null) {

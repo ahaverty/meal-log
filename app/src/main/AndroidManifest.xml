@@ -8,6 +8,10 @@
     <!-- Drinks: notices him walking, cycling or in a car home after a night out. -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- A meal plan keeps going with the app closed or the screen off (PlanService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -105,6 +109,12 @@
         <receiver
             android:name=".HomeReceiver"
             android:exported="false" />
+
+        <!-- Holds the app up while a meal plan is worked out on the server. -->
+        <service
+            android:name=".PlanService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <receiver
             android:name=".BootReceiver"

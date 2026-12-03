@@ -193,6 +193,9 @@ class Api(c: Context) {
         }
     }
 
+    /** One look at a plan job: {state: working|done|failed|unknown, stages, ...}. */
+    suspend fun planStatus(job: String): JSONObject = call(req("/plan/$job").build())
+
     /** Latest CGM reading (Nightscout via the server), for reminders that only matter if glucose agrees. */
     suspend fun glucose(): Glucose {
         val j = call(req("/glucose").build())

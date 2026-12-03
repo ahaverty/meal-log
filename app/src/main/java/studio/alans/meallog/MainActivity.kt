@@ -88,6 +88,18 @@ class MainActivity : ComponentActivity() {
         setContent { MealTheme { App(route.value) { route.value = it } } }
     }
 
+    // A plan being worked out carries on behind; the bubble shows only while he's in another app.
+    override fun onStart() {
+        super.onStart()
+        PlanRun.visible(this, true)
+        PlanRun.resume(this)
+    }
+
+    override fun onStop() {
+        PlanRun.visible(this, false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -99,6 +111,7 @@ class MainActivity : ComponentActivity() {
         if (i?.action == Updater.ACTION_INSTALL) return Route(Page.Settings, install = true)
         if (u?.scheme != "meallog") {
             return when {
+                PlanRun.pending(this) -> Route(Page.Plan)   // a plan on the way (or one that failed) comes first
                 Prefs(this).unloggedBolus() > 0 -> Route(Page.Log)
                 Drinks.active(this) -> Route(Page.Drinks)   // a night out: straight to the count
                 else -> Route(Page.Plan, auto = true)
