@@ -32,7 +32,19 @@ data class Food(val foodId: String, val name: String, val quantity: Double, val 
 data class Guess(val id: String, val label: String, val carbs: Int, val times: Int, val items: List<Food>)
 data class Logged(val time: String, val name: String, val carbs: Double)
 data class Guesses(val mealType: String, val guesses: List<Guess>, val today: List<Logged>)
-data class Step(val inMin: Int, val text: String, val cond: GlucoseCheck? = null)
+/** A later step of a plan. key / closeIf / action are the server's newer reminder fields (8 Dec 2026). */
+data class Step(val inMin: Int, val text: String, val cond: GlucoseCheck? = null, val key: String = "",
+                val closeIf: String = "", val action: JSONObject? = null) {
+    fun json(): JSONObject = JSONObject().put("in_min", inMin).put("text", text).put("if_glucose", cond?.json())
+        .put("id", key.ifBlank { null }).put("close_if", closeIf.ifBlank { null }).put("action", action)
+
+    companion object {
+        fun of(j: JSONObject) = Step(j.optInt("in_min"), j.optString("text"),
+            j.optJSONObject("if_glucose")?.let { g -> GlucoseCheck.of(g.toString()) },
+            j.optString("id").takeIf { it != "null" }.orEmpty(), j.optString("close_if").takeIf { it == "rising" }.orEmpty(),
+            j.optJSONObject("action"))
+    }
+}
 
 /** A meal plan from the server. madeAt = when it came back; minutes in it count from then. */
 data class Plan(val asked: String, val text: String, val session: String?, val eatInMin: Int?, val bolusInMin: Int?,
@@ -40,7 +52,11 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 val summary: String, val madeAt: Long, val camaps: JSONObject? = null,
                 val menu: JSONObject? = null,
                 /** He moved the meal (cooking took longer): every time in the plan moves by this much. */
-                val shiftMs: Long = 0) {
+                val shiftMs: Long = 0,
+                /** "Can I have this and stay under 10?": {verdict, record, separates, smallest_change}. */
+                val under10: JSONObject? = null,
+                /** A course planned in restaurant mode: the night so far (session), with its checks. */
+                val eatingOut: JSONObject? = null) {
     /** When [min] minutes into the plan falls, after any move. */
     fun at(min: Int): Long = madeAt + shiftMs + min * 60_000L
     /** When he planned to start eating. */
@@ -49,9 +65,9 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
     fun json(): JSONObject = JSONObject().put("asked", asked).put("text", text).put("session", session)
         .put("made_at", madeAt).put("shift_ms", shiftMs).put("extras", JSONObject().put("eat_in_min", eatInMin).put("bolus_in_min", bolusInMin)
             .put("bolus_when", bolusWhen).put("carbs", carbs).put("slow_carbs", slowCarbs).put("summary", summary)
-            .put("reminders", JSONArray().apply { steps.forEach { put(JSONObject().put("in_min", it.inMin).put("text", it.text)
-                .put("if_glucose", it.cond?.json())) } })
-            .put("camaps", camaps).put("menu", menu))
+            .put("reminders", JSONArray().apply { steps.forEach { put(it.json()) } })
+            .put("camaps", camaps).put("menu", menu).put("under10", under10))
+        .put("eating_out", eatingOut)
 
     companion object {
         fun of(j: JSONObject, asked: String = j.optString("asked"), madeAt: Long = j.optLong("made_at", System.currentTimeMillis())): Plan {
@@ -60,12 +76,13 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
             fun dbl(k: String) = if (x.has(k) && !x.isNull(k)) x.optDouble(k) else null
             return Plan(asked, j.optString("text"), j.optString("session").ifBlank { null }, int("eat_in_min"),
                 int("bolus_in_min"), x.optString("bolus_when"), dbl("carbs"), dbl("slow_carbs"),
-                x.optJSONArray("reminders").objects().map { Step(it.optInt("in_min"), it.optString("text"),
-                    it.optJSONObject("if_glucose")?.let { g -> GlucoseCheck.of(g.toString()) }) }
+                x.optJSONArray("reminders").objects().map(Step::of)
                     .filter { it.inMin > 0 && it.text.isNotBlank() },
                 x.optString("summary"), madeAt, x.optJSONObject("camaps"),
                 x.optJSONObject("menu")?.takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 },
-                j.optLong("shift_ms", 0))
+                j.optLong("shift_ms", 0),
+                x.optJSONObject("under10")?.takeIf { it.length() > 0 },
+                j.optJSONObject("eating_out"))
         }
     }
 }
@@ -74,6 +91,7 @@ data class LogResult(val logged: List<String>, val entryIds: List<String>, val p
 /** Your meal server (see the README for the API), optionally behind Cloudflare Access. */
 class Api(c: Context) {
     private val prefs = Prefs(c)
+    private val prefsContext = c.applicationContext
     private val http = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS).build()
 
@@ -173,13 +191,17 @@ class Api(c: Context) {
     }
 
     /** Starts a meal plan (text and/or a JPEG); session continues an earlier one. Returns the job id. */
-    suspend fun plan(text: String, jpeg: ByteArray?, session: String?, eatInMin: Int?): String {
+    /** mode "under10" asks "can I have this and stay under 10?"; course = a course in restaurant mode
+     *  (the server records it on the night's session). */
+    suspend fun plan(text: String, jpeg: ByteArray?, session: String?, eatInMin: Int?, mode: String? = null,
+                     course: Boolean = false): String {
         // the phone's zone, so the planner knows when he is abroad (it still plans in Irish time)
         val j = JSONObject().put("text", text).put("tz", java.util.TimeZone.getDefault().id)
         if (eatInMin != null) j.put("eat_in_min", eatInMin)
         if (jpeg != null) j.put("image_b64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
         if (session != null) j.put("session", session)
-        return call(post("/plan", j)).getString("job")
+        if (mode != null) j.put("mode", mode)
+        return call(post(if (course) "/out/course" else "/plan", j)).getString("job")
     }
 
     /** Waits for a plan job (it runs Claude, 20-60 s), passing on what it's doing as it goes. */
@@ -213,8 +235,44 @@ class Api(c: Context) {
     suspend fun drink(d: Drink, quantity: Int, at: Long): List<String> {
         val j = JSONObject().put("quantity", quantity).put("at", stamp(at))
         if (d.foodId != null) j.put("food_id", d.foodId).put("unit", d.unit) else j.put("key", d.key)
+        // eating out: the drink joins the night's session too (the 3 h check and summary count it)
+        if (EatingOut.active(prefsContext)) {
+            val r = runCatching { call(post("/out/drink", j.put("label", d.label))) }
+            r.getOrNull()?.let { res -> res.optJSONObject("session")?.let { EatingOut.saveSession(prefsContext, it) }; return res.optJSONArray("entry_ids").strings() }
+            if (r.exceptionOrNull()?.message?.contains("not eating out") == true) EatingOut.saveSession(prefsContext, null)
+            else throw r.exceptionOrNull()!!
+        }
         return call(post("/drink", j)).optJSONArray("entry_ids").strings()
     }
+
+    // ── Think Like a Pancreas additions (8 Dec 2026, server README) ──
+
+    /** S01: glucose, the last treatment, the status line and suggested grams {grams, options, why, enter}. */
+    suspend fun hypo(): JSONObject = call(req("/hypo").build())
+
+    /** S01: he took [grams] for a low. Returns {id, at, grams, note, reminders[recheck], line}. */
+    suspend fun hypoTreat(grams: Double, at: Long = System.currentTimeMillis()): JSONObject =
+        call(post("/hypo", JSONObject().put("grams", grams).put("at", stamp(at))))
+
+    /** S01: the same as [hypo] without the suggestion; line "It's working, don't eat more yet." while rising. */
+    suspend fun hypoStatus(): JSONObject = call(req("/hypo/status").build())
+
+    /** S17: his typical rebound after a low and today's line. Without [at], the latest low in 6 h. */
+    suspend fun rebound(at: Long? = null): JSONObject =
+        call(req("/rebound", if (at != null) mapOf("at" to stamp(at)) else emptyMap()).build())
+
+    /** S16 restaurant mode: {session|null, last}. */
+    suspend fun out(): JSONObject = call(req("/out").build())
+    suspend fun outStart(place: String?): JSONObject =
+        call(post("/out/start", JSONObject().apply { if (!place.isNullOrBlank()) put("place", place) }))
+    suspend fun outLeaving(walking: Boolean, walkMin: Int): JSONObject =
+        call(post("/out/leaving", JSONObject().put("walking", walking).put("walk_min", walkMin)))
+    suspend fun outClose(): JSONObject = call(post("/out/close", JSONObject()))
+
+    /** S06: his experiments (running first): {experiments:[{id, name, start, meals, progress, verdict, why}]}. */
+    suspend fun experiments(): JSONObject = call(req("/experiments").build())
+    /** S06: one experiment's before/after comparison. */
+    suspend fun experiment(id: Int): JSONObject = call(req("/experiments/$id").build())
 
     /** Heading home after drinks: steps (Ease-off, snack, no Boost), overnight checks, past nights. */
     suspend fun home(): JSONObject = call(req("/home").build())

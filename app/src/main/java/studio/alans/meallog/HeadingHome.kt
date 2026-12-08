@@ -140,8 +140,7 @@ object HeadingHome {
             if (Drinks.lastAt(app) != forNight) return@launch   // a drink came in meanwhile
             val ids = JSONArray()
             plan.optJSONArray("checks").objects().forEach { ch ->
-                val r = Reminders.add(app, ch.optInt("in_min", 120), ch.optString("text"), bolus = false,
-                    cond = ch.optJSONObject("if_glucose")?.let { GlucoseCheck.of(it.toString()) })
+                val r = Reminders.addFrom(app, ch, fallbackMin = 120) ?: return@forEach
                 ids.put(r.id)
             }
             // old checks from an earlier ask tonight go

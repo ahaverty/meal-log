@@ -66,7 +66,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-enum class Page(val title: String) { Plan("Plan a meal"), Log("Log food"), Drinks("Drinks tonight"), Reminders("Reminders"), Settings("Settings") }
+enum class Page(val title: String, val sub: Boolean = false) {
+    Plan("Plan a meal"), Log("Log food"), Drinks("Drinks tonight"), Reminders("Reminders"), Settings("Settings", true),
+    // Think Like a Pancreas additions (8 Dec 2026): opened from the Plan page, links and reminders
+    Hypo("Treat a low", true), Out("Eating out", true), Experiments("Experiments", true)
+}
 
 /** Where to open: a page, plus what a link or shortcut brought. n changes on every open, so the same link reopens. */
 data class Route(val page: Page, val plan: PlanStart? = null, val install: Boolean = false, val n: Long = System.nanoTime(),
@@ -122,6 +126,9 @@ class MainActivity : ComponentActivity() {
             "drinks" -> Route(Page.Drinks)
             "reminders" -> Route(Page.Reminders)
             "settings" -> Route(Page.Settings)
+            "hypo", "low" -> Route(Page.Hypo)
+            "out", "eatingout" -> Route(Page.Out)
+            "experiments" -> Route(Page.Experiments)
             "remind" -> {
                 val m = u.getQueryParameter("min")?.toIntOrNull()?.coerceIn(1, 240) ?: 15
                 val r = Reminders.add(this, m, u.getQueryParameter("text").orEmpty(), bolus = true)
@@ -147,14 +154,14 @@ private fun App(route: Route, go: (Route) -> Unit) {
         if (route.auto && runCatching { Drinks.refresh(c) }.getOrDefault(false)) go(Route(Page.Drinks))
     }
     val drinksOn = run { Drinks.version.collectAsState().value; Drinks.active(c) }
-    BackHandler(page == Page.Settings) { go(Route(Page.Plan)) }
+    BackHandler(page.sub) { go(Route(Page.Plan)) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(page.title) },
                 navigationIcon = {
-                    if (page == Page.Settings) IconButton(onClick = { go(Route(Page.Plan)) }) {
+                    if (page.sub) IconButton(onClick = { go(Route(Page.Plan)) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
@@ -191,11 +198,14 @@ private fun App(route: Route, go: (Route) -> Unit) {
         Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState())) {
             key(route.n) {
                 when (page) {
-                    Page.Plan -> PlanScreen(route.plan)
+                    Page.Plan -> PlanScreen(route.plan) { go(Route(it)) }
                     Page.Log -> LogPage { go(Route(Page.Drinks)) }
                     Page.Drinks -> DrinksScreen()
                     Page.Reminders -> RemindersPage(reminders)
                     Page.Settings -> SettingsScreen(autoInstall = route.install)
+                    Page.Hypo -> HypoScreen()
+                    Page.Out -> EatingOutScreen(planCourse = { go(Route(Page.Plan)) }, toDrinks = { go(Route(Page.Drinks)) })
+                    Page.Experiments -> ExperimentsScreen()
                 }
             }
             Spacer(Modifier.height(24.dp))

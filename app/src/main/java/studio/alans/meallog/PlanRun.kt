@@ -55,16 +55,19 @@ object PlanRun {
 
     data class State(val asking: String, val asked: String, val text: String, val startedAt: Long, val photo: Boolean,
                      val reply: Boolean, val prevMadeAt: Long, val session: String?, val eatIn: Int?,
-                     val job: String? = null, val stages: List<String> = emptyList(), val error: String? = null) {
+                     val job: String? = null, val stages: List<String> = emptyList(), val error: String? = null,
+                     /** "under10": can I have this and stay under 10? course: a course in restaurant mode. */
+                     val mode: String? = null, val course: Boolean = false) {
         val busy get() = error == null
         fun json(): JSONObject = JSONObject().put("asking", asking).put("asked", asked).put("text", text)
             .put("started_at", startedAt).put("photo", photo).put("reply", reply).put("prev_made_at", prevMadeAt)
-            .put("session", session).put("eat_in", eatIn ?: -1).put("job", job)
+            .put("session", session).put("eat_in", eatIn ?: -1).put("job", job).put("mode", mode).put("course", course)
         companion object {
             fun of(j: JSONObject) = State(j.optString("asking"), j.optString("asked"), j.optString("text"),
                 j.optLong("started_at"), j.optBoolean("photo"), j.optBoolean("reply"), j.optLong("prev_made_at"),
                 j.optString("session").takeIf { it.isNotBlank() && it != "null" },
-                j.optInt("eat_in", -1).takeIf { it >= 0 }, j.optString("job").takeIf { it.isNotBlank() && it != "null" })
+                j.optInt("eat_in", -1).takeIf { it >= 0 }, j.optString("job").takeIf { it.isNotBlank() && it != "null" },
+                mode = j.optString("mode").takeIf { it == "under10" }, course = j.optBoolean("course"))
         }
     }
 
@@ -78,12 +81,14 @@ object PlanRun {
     private var wake: PowerManager.WakeLock? = null
     @Volatile private var visible = false
 
-    fun start(c: Context, text: String, jpeg: ByteArray?, previous: Plan?, eatIn: Int?) {
+    fun start(c: Context, text: String, jpeg: ByteArray?, previous: Plan?, eatIn: Int?, mode: String? = null,
+              course: Boolean = false) {
         val app = c.applicationContext
         running?.cancel()
         val asking = text.ifEmpty { "Photo" }
         val s = State(asking, if (previous == null) asking else previous.asked + "\n" + asking, text,
-            System.currentTimeMillis(), jpeg != null, previous != null, previous?.madeAt ?: 0L, previous?.session, eatIn)
+            System.currentTimeMillis(), jpeg != null, previous != null, previous?.madeAt ?: 0L, previous?.session, eatIn,
+            mode = mode, course = course && previous == null)
         state.value = s
         save(app, s)
         go(app, s, jpeg)
@@ -136,7 +141,7 @@ object PlanRun {
             try {
                 val api = Api(app)
                 if (s.job == null) {
-                    s = s.copy(job = api.plan(s.text, jpeg, s.session, s.eatIn))
+                    s = s.copy(job = api.plan(s.text, jpeg, s.session, s.eatIn, s.mode, s.course))
                     state.value = s; save(app, s)
                 }
                 val pl = poll(api, s) { st -> s = s.copy(stages = st); state.value = s; PlanService.update(app, s) }
@@ -184,6 +189,7 @@ object PlanRun {
     private fun apply(c: Context, pl: Plan, s: State) {
         if (s.reply) Reminders.open(c).filter { it.setAt >= s.prevMadeAt - 5000 }.forEach { Reminders.cancel(c, it.id) }
         armPlan(c, pl)
+        pl.eatingOut?.let { EatingOut.saveSession(c, it); EatingOut.armChecks(c, it) }
         val p = Prefs(c)
         p.planJson = pl.json().toString(); p.planAt = pl.madeAt
         p.planSummary = pl.summary; p.planCarbs = (pl.carbs ?: -1.0).toFloat()

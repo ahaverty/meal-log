@@ -117,7 +117,7 @@ private val EAT_STEPS = listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PlanScreen(start: PlanStart?) {
+fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
     val c = LocalContext.current
     val api = remember { Api(c) }
     val p = remember { Prefs(c) }
@@ -146,6 +146,8 @@ fun PlanScreen(start: PlanStart?) {
         if (!partial) voiceBase = null
     }
     var error by remember { mutableStateOf<String?>(null) }
+    // "Can I have this and stay under 10?" (S22): the planner answers from his similar meals
+    var under10 by remember { mutableStateOf(false) }
     Reminders.version.collectAsState().value   // redraw when reminders change
 
     // Full-size photo through a FileProvider (the preview contract only gives a thumbnail, too small to judge portions).
@@ -163,7 +165,7 @@ fun PlanScreen(start: PlanStart?) {
 
     fun newMeal() {
         plan = null; p.planJson = ""; p.planSummary = ""; p.planCarbs = -1f
-        field = TextFieldValue(""); photo = null; error = null; eatIn = 0
+        field = TextFieldValue(""); photo = null; error = null; eatIn = 0; under10 = false
         scope.launch { kotlinx.coroutines.delay(150); runCatching { focus.requestFocus() } }
     }
     // Let an old plan go by itself, but never under his fingers (typing a reply or waiting on one).
@@ -182,7 +184,8 @@ fun PlanScreen(start: PlanStart?) {
         val previous = plan
         error = null
         PlanRun.start(c, t, img?.let(::jpeg), previous, if (previous == null) eatIn
-            else previous.takeIf { it.shiftMs != 0L }?.let { ((it.eatAt - System.currentTimeMillis()) / 60_000L).toInt().coerceIn(0, 240) })
+            else previous.takeIf { it.shiftMs != 0L }?.let { ((it.eatAt - System.currentTimeMillis()) / 60_000L).toInt().coerceIn(0, 240) },
+            mode = if (under10 && previous == null) "under10" else null)
     }
     // A run finished (here or while he was away): the saved plan is the answer.
     LaunchedEffect(finished) {
@@ -214,6 +217,8 @@ fun PlanScreen(start: PlanStart?) {
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         val pl = plan
+        EatingOutBanner { go(Page.Out) }
+        if (pl == null && !busy) AfterLowCard { go(Page.Hypo) }
         if (pl == null) {
             if (!busy) {
                 Text(askFor(System.currentTimeMillis() + eatIn * 60_000L), style = MaterialTheme.typography.headlineSmall,
@@ -291,7 +296,7 @@ fun PlanScreen(start: PlanStart?) {
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { send() }, enabled = canSend, modifier = Modifier.height(44.dp),
                         contentPadding = PaddingValues(start = 18.dp, end = 14.dp)) {
-                        Text(if (pl == null) "Plan it" else "Send", style = MaterialTheme.typography.titleSmall)
+                        Text(if (pl != null) "Send" else if (under10) "Ask" else "Plan it", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp))
                     }
@@ -302,11 +307,20 @@ fun PlanScreen(start: PlanStart?) {
             Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
         }
         if (pl == null) {
+            FilterChip(under10, { under10 = !under10 }, modifier = Modifier.padding(top = 10.dp),
+                label = { Text("Can I have this and stay under 10?") },
+                leadingIcon = if (under10) { { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) } } else null)
             WhenRow(eatIn) { eatIn = it }
             if (text.isBlank() && photo == null) {
                 UsualPicks(System.currentTimeMillis() + eatIn * 60_000L) { q ->
                     field = TextFieldValue(q.label, TextRange(q.label.length))
                     scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
+                }
+                // the other ways in: a night out, a low, and the experiments
+                FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!EatingOut.active(c)) FilledTonalButton(onClick = { go(Page.Out) }) { Text("Eating out") }
+                    OutlinedButton(onClick = { go(Page.Hypo) }) { Text("Treat a low") }
+                    OutlinedButton(onClick = { go(Page.Experiments) }) { Text("Experiments") }
                 }
             }
         }
@@ -557,7 +571,8 @@ internal fun armPlan(c: android.content.Context, pl: Plan) {
         if (b > 0) Reminders.add(c, b, what, bolus = true)
         else Reminders.add(c, 10, "$what (did you bolus?)", bolus = true)
     }
-    pl.steps.forEach { Reminders.add(c, it.inMin, it.text, bolus = false, cond = it.cond ?: GlucoseCheck.parse(it.text)) }
+    pl.steps.forEach { Reminders.add(c, it.inMin, it.text, bolus = false, cond = it.cond ?: GlucoseCheck.parse(it.text),
+        key = it.key, closeIf = it.closeIf, action = it.action?.toString().orEmpty()) }
     // A rough guess pushes for more (Alan, 16 Nov 2026): a quiet nudge a few minutes before he eats if he
     // hasn't answered. Answering replaces the plan, which cancels this with the plan's other reminders.
     val cv = Camaps.view(pl)
@@ -666,6 +681,7 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
         Api.irishNote(pl.madeAt))
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
+    pl.under10?.let { Under10Card(it) }
 
     val eat = Api.hhmm(pl.eatAt)
     Surface(shape = RoundedCornerShape(24.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer,
@@ -724,6 +740,35 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
             Text("To firm it up", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Text(q, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+/** "under10" verdict words, plainly: (headline, good news?). Pure (tests). */
+internal fun under10Headline(verdict: String?): Pair<String, Boolean?> = when (verdict?.trim()?.lowercase()) {
+    "yes" -> "Yes, you should stay under 10" to true
+    "likely" -> "Likely under 10" to true
+    "unlikely" -> "Unlikely to stay under 10 as it is" to false
+    null, "", "null" -> "Not enough similar meals to say" to null
+    else -> verdict.replaceFirstChar { it.uppercase() } to null
+}
+
+/** S22: "Can I have this and stay under 10?" answered from his own similar meals, above the plan. */
+@Composable
+private fun Under10Card(u: JSONObject) {
+    val cs = MaterialTheme.colorScheme
+    fun str(k: String) = u.optString(k).takeIf { it.isNotBlank() && it != "null" }
+    val (head, good) = under10Headline(str("verdict"))
+    Surface(shape = RoundedCornerShape(20.dp), color = when (good) { true -> cs.tertiaryContainer; false -> cs.errorContainer; null -> cs.surfaceContainerHigh },
+        contentColor = when (good) { true -> cs.onTertiaryContainer; false -> cs.onErrorContainer; null -> cs.onSurface },
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Stay under 10?", style = MaterialTheme.typography.labelLarge)
+            Text(head, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            str("record")?.let { Text("Your record: $it", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp)) }
+            str("separates")?.let { Text("What made the difference: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
+            str("smallest_change")?.let { Text("Smallest change: $it", style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp)) }
         }
     }
 }
@@ -981,7 +1026,7 @@ fun left(ms: Long): String {
 data class PlanStart(val text: String?, val camera: Boolean)
 
 /** Decodes a camera photo at most ~2000 px on the long side, upright. */
-private fun decode(f: java.io.File): Bitmap? {
+internal fun decode(f: java.io.File): Bitmap? {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, o)
     var sample = 1
@@ -997,7 +1042,7 @@ private fun decode(f: java.io.File): Bitmap? {
 }
 
 /** A JPEG small enough to send (long side 1600 px). */
-private fun jpeg(b: Bitmap): ByteArray {
+internal fun jpeg(b: Bitmap): ByteArray {
     val scale = minOf(1f, 1600f / maxOf(b.width, b.height))
     val s = if (scale < 1f) Bitmap.createScaledBitmap(b, (b.width * scale).toInt(), (b.height * scale).toInt(), true) else b
     return ByteArrayOutputStream().also { s.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()

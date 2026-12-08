@@ -38,6 +38,12 @@ data class Reminder(
     val meal: Long = 0, val mealCarbs: Double = 0.0,
     /** Ring only if glucose agrees: {"below":5,"above":null,"trend":"falling"}; "" = always ring. */
     val cond: String = "",
+    /** The server's stable id for it ("hypo-ab12-recheck"): a new one with the same key replaces it. */
+    val key: String = "",
+    /** "rising": closes early (done) once glucose is rising, e.g. the recheck after a hypo treatment. */
+    val closeIf: String = "",
+    /** {"kind":"hypo","label":"Log treatment","url":"meallog://hypo"}: a button that opens that page. */
+    val action: String = "",
 ) {
     val open get() = state == DUE
     val check: GlucoseCheck? get() = GlucoseCheck.of(cond)
@@ -45,6 +51,11 @@ data class Reminder(
     fun json(): JSONObject = JSONObject().put("id", id).put("at", at).put("text", text).put("bolus", bolus)
         .put("set_at", setAt).put("state", state).put("closed_at", closedAt).put("rings", rings).put("note", note)
         .put("meal", meal).put("meal_carbs", mealCarbs).put("cond", cond)
+        .put("key", key).put("close_if", closeIf).put("action", action)
+
+    /** The page the reminder's action opens, and its button label. */
+    val actionUrl: String? get() = runCatching { JSONObject(action).optString("url").takeIf { it.startsWith("meallog://") } }.getOrNull()
+    val actionLabel: String get() = runCatching { JSONObject(action).optString("label") }.getOrNull().orEmpty().ifBlank { "Open" }
 
     companion object {
         const val DUE = "due"
@@ -54,7 +65,8 @@ data class Reminder(
 
         fun of(j: JSONObject) = Reminder(j.getInt("id"), j.getLong("at"), j.optString("text"), j.optBoolean("bolus"),
             j.optLong("set_at"), j.optString("state", DUE).ifBlank { DUE }, j.optLong("closed_at"), j.optInt("rings"),
-            j.optString("note"), j.optLong("meal"), j.optDouble("meal_carbs", 0.0), j.optString("cond"))
+            j.optString("note"), j.optLong("meal"), j.optDouble("meal_carbs", 0.0), j.optString("cond"),
+            j.optString("key"), j.optString("close_if"), j.optString("action"))
     }
 }
 
@@ -109,18 +121,40 @@ object Reminders {
     }
 
     fun add(c: Context, inMin: Int, text: String, bolus: Boolean, cond: GlucoseCheck? = GlucoseCheck.parse(text),
-            meal: Long = 0, mealCarbs: Double = 0.0): Reminder {
+            meal: Long = 0, mealCarbs: Double = 0.0, key: String = "", closeIf: String = "", action: String = ""): Reminder {
         val now = System.currentTimeMillis()
         val list = all(c)
         val id = (list.maxOfOrNull { it.id } ?: 0) % 9000 + 1
         val r = Reminder(id, now + inMin.coerceAtLeast(1) * 60_000L, text, bolus, now,
-            cond = if (bolus) "" else cond?.json()?.toString().orEmpty(), meal = meal, mealCarbs = mealCarbs)
-        // one bolus reminder at a time: a new plan replaces the old one
-        val replaced = if (bolus) list.filter { it.bolus && it.open } else emptyList()
+            cond = if (bolus) "" else cond?.json()?.toString().orEmpty(), meal = meal, mealCarbs = mealCarbs,
+            key = key, closeIf = closeIf, action = action)
+        // one bolus reminder at a time: a new plan replaces the old one; the server's id replaces its own
+        val replaced = if (bolus) list.filter { it.bolus && it.open }
+            else if (key.isNotBlank()) list.filter { it.open && it.key == key } else emptyList()
         replaced.forEach { unschedule(c, it.id); nm(c).cancel(1000 + it.id) }
         save(c, list.map { if (it in replaced) it.copy(state = Reminder.SKIPPED, closedAt = now, note = "replaced") else it } + r)
         schedule(c, r.id, r.at)
         return r
+    }
+
+    /**
+     * A reminder the server sent: {in_min, text, if_glucose{below, above, trend, not_trend}, id, close_if,
+     * action}. Older servers send only the first three; anything unknown is ignored.
+     */
+    fun addFrom(c: Context, j: JSONObject, fallbackMin: Int = 15): Reminder? {
+        val text = j.optString("text").trim()
+        if (text.isEmpty()) return null
+        val cond = j.optJSONObject("if_glucose")?.let { GlucoseCheck.of(it.toString()) } ?: GlucoseCheck.parse(text)
+        return add(c, j.optInt("in_min", fallbackMin).coerceAtLeast(1), text, bolus = false, cond = cond,
+            key = j.optString("id").takeIf { it != "null" }.orEmpty(),
+            closeIf = j.optString("close_if").takeIf { it == "rising" }.orEmpty(),
+            action = j.optJSONObject("action")?.toString().orEmpty())
+    }
+
+    /** Closes the open reminders with this server id (the hypo recheck once glucose is rising). */
+    fun closeKey(c: Context, key: String, note: String) {
+        if (key.isBlank()) return
+        open(c).filter { it.key == key }.forEach { close(c, it.id, Reminder.DONE, note) }
     }
 
     /** Takes it off the list altogether (the X, or a plan that was redone). */
@@ -224,6 +258,13 @@ object Reminders {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+    /** A meallog:// page from a reminder's action (the treat screen for a low). */
+    private fun openUrl(c: Context, url: String, id: Int): PendingIntent =
+        PendingIntent.getActivity(c, 5000 + id,
+            Intent(Intent.ACTION_VIEW, Uri.parse(url), c, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
     private fun nm(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).also(::channels)
 
     private fun channels(nm: NotificationManager) {
@@ -280,6 +321,10 @@ object Reminders {
         if (!r.open) return
         val now = System.currentTimeMillis()
         val chk = r.check
+        if (r.closeIf == "rising" && g != null && g.trend == "rising") {   // it's working: nothing to ask
+            close(c, id, Reminder.DONE, "rising, glucose " + g.say())
+            return
+        }
         if (chk != null && g != null && !chk.met(g)) {   // live glucose decides: don't ask when it isn't true
             close(c, id, if (r.rings == 0) Reminder.SKIPPED else Reminder.DONE,
                 (if (r.rings == 0) "not needed, glucose " else "settled, glucose ") + g.say())
@@ -310,13 +355,16 @@ object Reminders {
         val urgent = r.bolus || chk != null
         val tap = if (r.meal != 0L) PendingIntent.getActivity(c, 3000 + id,
                 SheetActivity.intent(c, r.meal, 0.0, r.mealCarbs).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) else open(c, "reminders")
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            else r.actionUrl?.let { openUrl(c, it, id) } ?: open(c, "reminders")
+        val act = r.actionUrl?.let { NotificationCompat.Action(0, r.actionLabel, openUrl(c, it, id)) }
         if (!urgent) {
             nm.notify(1000 + id, NotificationCompat.Builder(c, CH_QUIET)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentIntent(tap)
                 .setContentTitle(r.text)
                 .setContentText("Due ${Api.hhmm(r.at)}" + if (r.meal != 0L) ". Tap to log it." else "")
+                .apply { act?.let(::addAction) }
                 .addAction(0, "Done", pi(c, ACTION_DONE, id))
                 .addAction(0, "Skip", pi(c, ACTION_SKIP, id))
                 .setSilent(true).setOnlyAlertOnce(true)
@@ -328,6 +376,7 @@ object Reminders {
         val b = NotificationCompat.Builder(c, CH_BOLUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentIntent(tap)
+            .apply { act?.let(::addAction) }
             .addAction(0, "Done", pi(c, ACTION_DONE, id))
             .addAction(0, "5 more min", pi(c, ACTION_SNOOZE, id))
             .addAction(0, "Skip", pi(c, ACTION_SKIP, id))
@@ -378,7 +427,8 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val id = i.getIntExtra("id", -1)
         val r = Reminders.all(c).firstOrNull { it.id == id }
-        if (i.action != Reminders.ACTION_RING || r?.check == null || !r.open) return Reminders.handle(c, i.action, id)
+        if (i.action != Reminders.ACTION_RING || r == null || (r.check == null && r.closeIf.isBlank()) || !r.open)
+            return Reminders.handle(c, i.action, id)
         // A glucose condition: read live glucose first (up to ~20 s); if it can't be read, ring anyway.
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -399,23 +449,27 @@ data class Glucose(val mmol: Double, val ageMin: Int, val delta15: Double) {
 }
 
 /** "Only if glucose is under 5 and falling". Under 4 always counts, whatever the trend. */
-data class GlucoseCheck(val below: Double?, val above: Double?, val trend: String?) {
+data class GlucoseCheck(val below: Double?, val above: Double?, val trend: String?,
+                        /** "rising" / "falling": only if the trend is NOT that (server 8 Dec 2026). */
+                        val notTrend: String? = null) {
     fun met(g: Glucose): Boolean {
         if (below != null && g.mmol < 4.0) return true
         if (below != null && g.mmol >= below) return false
         if (above != null && g.mmol <= above) return false
+        if (notTrend != null && g.trend == notTrend) return false
         return trend == null || g.trend == trend
     }
 
-    fun json(): JSONObject = JSONObject().put("below", below).put("above", above).put("trend", trend)
-    fun say() = listOfNotNull(below?.let { "under %.1f".format(it) }, above?.let { "over %.1f".format(it) }, trend)
-        .joinToString(" and ")
+    fun json(): JSONObject = JSONObject().put("below", below).put("above", above).put("trend", trend).put("not_trend", notTrend)
+    fun say() = listOfNotNull(below?.let { "under %.1f".format(it) }, above?.let { "over %.1f".format(it) }, trend,
+        notTrend?.let { "not $it" }).joinToString(" and ")
 
     companion object {
         fun of(s: String): GlucoseCheck? = if (s.isBlank()) null else runCatching {
             val j = JSONObject(s)
             fun d(k: String) = if (j.has(k) && !j.isNull(k)) j.getDouble(k) else null
-            GlucoseCheck(d("below"), d("above"), j.optString("trend").takeIf { it == "falling" || it == "rising" })
+            GlucoseCheck(d("below"), d("above"), j.optString("trend").takeIf { it == "falling" || it == "rising" },
+                j.optString("not_trend").takeIf { it == "falling" || it == "rising" })
                 .takeIf { it.below != null || it.above != null }
         }.getOrNull()
 
@@ -430,6 +484,8 @@ data class GlucoseCheck(val below: Double?, val above: Double?, val trend: Strin
             val below = BELOW.find(t)?.groupValues?.get(1)?.toDoubleOrNull()
             val above = ABOVE.find(t)?.groupValues?.get(1)?.toDoubleOrNull()
             if (below == null && above == null) return null   // a plain "check glucose" always rings
+            val not = Regex("""not (falling|rising)""").find(t)?.groupValues?.get(1)
+            if (not != null) return GlucoseCheck(below, above, null, not)
             val trend = when {
                 Regex("falling|dropping|going down|heading down").containsMatchIn(t) -> "falling"
                 Regex("rising|going up|climbing").containsMatchIn(t) -> "rising"

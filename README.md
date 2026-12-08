@@ -22,10 +22,19 @@ It's the moment you remember best, and one tap beats being asked an hour later.
   bolus before then the reminder cancels itself; if not, it rings like an alarm.
 - **Plan a meal**: describe it or photograph the plate or menu, say when you're eating, and the
   meal server's planner gives the CamAPS entry and when to bolus. Its reminders set themselves.
+- **Treat a low**: 4 / 8 / 12 g or your own amount, the suggested one first. One tap logs it and sets
+  a 15 min recheck that closes itself if you're rising; meanwhile it says "It's working, don't eat
+  more yet." Below it, your usual rebound after a low with today's line on top.
+- **Eating out**: plan each course as it lands, drinks count towards the night, a 3 h check, steps
+  for leaving (walk home or a lift) and how the night went next morning.
+- **Can I have this and stay under 10?**: ask it on the Plan page; the answer comes from your own
+  similar meals, with the smallest change if the odds are poor.
+- **Experiments**: the changes you're trying, with meals since and the verdict.
 - **Updates itself** from this repo's releases (quiet notification, or Settings > Check for update).
 
 Long-press the icon for shortcuts. Links open pages too: `meallog://plan?text=...&camera=1`,
-`meallog://log`, `meallog://reminders`, `meallog://remind?min=15&text=...`, `meallog://settings`.
+`meallog://log`, `meallog://reminders`, `meallog://remind?min=15&text=...`, `meallog://settings`,
+`meallog://hypo`, `meallog://out`, `meallog://experiments`.
 
 ## Setup
 
@@ -53,6 +62,15 @@ Meal Log keeps no food data itself. It talks to a small HTTP server you run next
 | `POST /skip {at}` | that bolus had no food |
 | `POST /plan {text, image_b64?, eat_in_min?, session?}` | starts a plan; `{job}` |
 | `GET /plan/<job>` | `{state: working/done/failed, text, session, extras: {eat_in_min, bolus_in_min, bolus_when, carbs, slow_carbs, reminders: [{in_min, text}], summary}}` |
+
+| `GET /hypo`, `POST /hypo {grams, at}`, `GET /hypo/status` | what to take for a low, log it (returns the recheck reminder), how it's going |
+| `GET /rebound?at=` | `{bands: [{min, p25, median, p75}], today: [{min, mmol}], low, line, warnings}` |
+| `GET /out`, `POST /out/start {place?}`, `POST /out/course` (as `/plan`), `POST /out/drink`, `POST /out/leaving {walking, walk_min}`, `POST /out/close` | eating out |
+| `GET /experiments`, `GET /experiments/<id>` | the experiments list and one's before/after |
+
+`POST /plan` also takes `mode: "under10"`; the answer's `extras.under10` is `{verdict, record, separates, smallest_change}`.
+Reminders (`extras.reminders`, `checks`) may carry `id` (same id replaces), `if_glucose.not_trend`,
+`close_if: "rising"` and `action: {label, url}` (a button that opens that page).
 
 `food` is `{food_id, name, quantity, unit, carbs}`.
 

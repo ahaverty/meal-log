@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.17.1:** tells home which time zone the phone is in, so reminders and glucose alerts from the house show phone time abroad too.
+**New in v0.18.0:** **Treat a low** (Plan page, or Log treatment on a low reminder): tap 4, 8 or 12 g (the suggested amount is filled in) or your own, and a 15 min recheck is set that closes itself once you're rising; while you rise it says "It's working, don't eat more yet." After a low, a chart shows your usual rebound with today's line and where you are now, and warns if a correction or Boost would land inside 3 h. **Eating out** on the Plan page: plan each course as it lands, drinks join the night, a 3 h check, steps for leaving and next morning's summary. **Can I have this and stay under 10?** answers from your own similar meals. **Experiments** lists the changes you're trying and their verdicts.
+
+**v0.17.1:** tells home which time zone the phone is in, so reminders and glucose alerts from the house show phone time abroad too.
 
 **New in v0.17.0:** abroad, every time follows the phone. Plan steps, Ease-off/Boost times and Run in CamAPS used Irish time while the phone showed local time (Riga is 2 h ahead); they now show phone time, with the Irish time beside "planned". Food and drinks logged abroad land at the right time in the diary (they were 2 h late).
 
