@@ -682,6 +682,7 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
     pl.under10?.let { Under10Card(it) }
+    TestDay.of(pl.testDay)?.let { TestDayCard(it) }
 
     val eat = Api.hhmm(pl.eatAt)
     Surface(shape = RoundedCornerShape(24.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer,

@@ -56,7 +56,9 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 /** "Can I have this and stay under 10?": {verdict, record, separates, smallest_change}. */
                 val under10: JSONObject? = null,
                 /** A course planned in restaurant mode: the night so far (session), with its checks. */
-                val eatingOut: JSONObject? = null) {
+                val eatingOut: JSONObject? = null,
+                /** This meal is a settings test run: extras.test_day {experiment_id, label, rules, counts, ...}. */
+                val testDay: JSONObject? = null) {
     /** When [min] minutes into the plan falls, after any move. */
     fun at(min: Int): Long = madeAt + shiftMs + min * 60_000L
     /** When he planned to start eating. */
@@ -66,7 +68,7 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
         .put("made_at", madeAt).put("shift_ms", shiftMs).put("extras", JSONObject().put("eat_in_min", eatInMin).put("bolus_in_min", bolusInMin)
             .put("bolus_when", bolusWhen).put("carbs", carbs).put("slow_carbs", slowCarbs).put("summary", summary)
             .put("reminders", JSONArray().apply { steps.forEach { put(it.json()) } })
-            .put("camaps", camaps).put("menu", menu).put("under10", under10))
+            .put("camaps", camaps).put("menu", menu).put("under10", under10).put("test_day", testDay))
         .put("eating_out", eatingOut)
 
     companion object {
@@ -82,7 +84,8 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 x.optJSONObject("menu")?.takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 },
                 j.optLong("shift_ms", 0),
                 x.optJSONObject("under10")?.takeIf { it.length() > 0 },
-                j.optJSONObject("eating_out"))
+                j.optJSONObject("eating_out"),
+                x.optJSONObject("test_day")?.takeIf { it.length() > 0 })
         }
     }
 }
@@ -293,6 +296,12 @@ class Api(c: Context) {
 
     /** The last 24 h of carbs, protein, fat and sat fat against his nutrition-system goals. */
     suspend fun nutrients(): JSONObject = call(req("/nutrients").build())
+
+    /** Test days: skip this meal's run ("run") or the whole day ("day"), or stop the test (after his confirm). */
+    suspend fun testDaySkip(scope: String, experimentId: Int, date: String?): JSONObject =
+        call(post("/test-day/skip", JSONObject().put("scope", scope).put("experiment_id", experimentId).put("date", date)))
+    suspend fun testDayStop(experimentId: Int): JSONObject =
+        call(post("/test-day/stop", JSONObject().put("experiment_id", experimentId).put("confirm", true)))
 
     suspend fun skip(at: Long) {
         call(post("/skip", JSONObject().put("at", stamp(at))))
