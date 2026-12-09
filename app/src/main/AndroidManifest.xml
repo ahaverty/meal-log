@@ -95,6 +95,11 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
 
+        <!-- Eat timer: its alarms, the server lookup and the note's buttons. -->
+        <receiver
+            android:name=".EatTimerReceiver"
+            android:exported="false" />
+
         <!-- Refreshes the cached usual meals every few hours. -->
         <receiver
             android:name=".QuickPicksReceiver"

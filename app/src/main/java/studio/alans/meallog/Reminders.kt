@@ -443,8 +443,12 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 
 /** Live glucose from the server (Nightscout): latest value, how old, change over the last 15 min. */
-data class Glucose(val mmol: Double, val ageMin: Int, val delta15: Double) {
+data class Glucose(val mmol: Double, val ageMin: Int, val delta15: Double,
+                   /** The server's trend (meal-sync correction.trend_of: a down arrow or 0.3 down in 15 min = falling). */
+                   val serverTrend: String? = null) {
     val trend get() = when { delta15 <= -0.3 -> "falling"; delta15 >= 0.3 -> "rising"; else -> "steady" }
+    /** Falling as the planner reads it (the eat timer); older servers send no trend, so delta15 decides. */
+    val falling get() = if (serverTrend != null) serverTrend == "falling" else delta15 <= -0.3
     fun say() = "%.1f %s".format(mmol, trend)
 }
 

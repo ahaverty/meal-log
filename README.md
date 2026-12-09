@@ -20,6 +20,11 @@ It's the moment you remember best, and one tap beats being asked an hour later.
 - **Open it any time**: it guesses from the time of day and shows what's logged today.
 - **Remind me to bolus**: ordering now, eating in 10 minutes? Pick 5-30 min. If FX Watcher sees a
   bolus before then the reminder cancels itself; if not, it rings like an alarm.
+- **Eat timer**: after a pre-bolus (the plan says bolus now, eat in N min) a silent countdown note:
+  a buzz at prep time (reaches a watch), "eat now" at eat time or sooner if glucose is under 6.5 and
+  falling, a buzz 5 min late and one sound 15 min late. Eating now / +5 min / Not eating it. Optional
+  server calls `GET /eat-timer?at=&meal=` (`{prep_min, meal, nudge}`) and `POST /eat-timer/cue {text, kind}`
+  (`{home, spoke}`: out of home there is no prep cue).
 - **Plan a meal**: describe it or photograph the plate or menu, say when you're eating, and the
   meal server's planner gives the CamAPS entry and when to bolus. Its reminders set themselves.
 - **Treat a low**: 4 / 8 / 12 g or your own amount, the suggested one first. One tap logs it and sets

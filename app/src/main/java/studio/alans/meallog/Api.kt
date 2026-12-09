@@ -178,12 +178,14 @@ class Api(c: Context) {
     suspend fun log(items: List<Food>, at: Long): LogResult {
         val j = call(post("/log", JSONObject().put("at", stamp(at))
             .put("items", JSONArray().apply { items.forEach { put(it.json()) } })))
+        EatTimers.foodLogged(prefsContext)
         return LogResult(j.optJSONArray("logged").strings(), j.optJSONArray("entry_ids").strings(),
             j.optJSONArray("problems").strings())
     }
 
     suspend fun text(text: String, at: Long) {
         call(post("/text", JSONObject().put("text", text).put("at", stamp(at))))
+        EatTimers.foodLogged(prefsContext)
     }
 
     suspend fun undo(ids: List<String>) {
@@ -225,8 +227,17 @@ class Api(c: Context) {
     suspend fun glucose(): Glucose {
         val j = call(req("/glucose").build())
         if (!j.has("mmol")) throw RuntimeException(j.optString("error", "no glucose"))
-        return Glucose(j.getDouble("mmol"), j.optInt("age_min", 99), j.optDouble("delta15", 0.0))
+        return Glucose(j.getDouble("mmol"), j.optInt("age_min", 99), j.optDouble("delta15", 0.0),
+            j.optString("trend").takeIf { it in setOf("falling", "rising", "flat") })
     }
+
+    /** Eat timer: the prep minutes for this meal, and the pre-bolus nudge behind a bolus with no plan. */
+    suspend fun eatTimer(at: Long, meal: String): JSONObject =
+        call(req("/eat-timer", mapOf("at" to stamp(at), "meal" to meal)).build())
+
+    /** Eat timer: is he home, and the kitchen line if he's in the kitchen. {home, motion, spoke, why} */
+    suspend fun eatCue(text: String, kind: String): JSONObject =
+        call(post("/eat-timer/cue", JSONObject().put("text", text).put("kind", kind)))
 
     /** Drinks mode: his usual drinks (one serving each) + soft ones, and what's logged tonight. */
     suspend fun drinks(): JSONObject = call(req("/drinks").build())
@@ -252,7 +263,7 @@ class Api(c: Context) {
 
     /** S01: he took [grams] for a low. Returns {id, at, grams, note, reminders[recheck], line}. */
     suspend fun hypoTreat(grams: Double, at: Long = System.currentTimeMillis()): JSONObject =
-        call(post("/hypo", JSONObject().put("grams", grams).put("at", stamp(at))))
+        call(post("/hypo", JSONObject().put("grams", grams).put("at", stamp(at)))).also { EatTimers.treated(prefsContext) }
 
     /** S01: the same as [hypo] without the suggestion; line "It's working, don't eat more yet." while rising. */
     suspend fun hypoStatus(): JSONObject = call(req("/hypo/status").build())

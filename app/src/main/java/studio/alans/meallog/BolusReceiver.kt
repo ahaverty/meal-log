@@ -33,6 +33,8 @@ class BolusReceiver : BroadcastReceiver() {
         Reminders.bolusSeen(c, at)
         // A slow part entered before this bolus is the same meal: fold it in (no second ask).
         val extra = MealParts.takeBefore(c, at)
+        // Pre-bolus (bolus now, eat in N min): the eat timer counts down to eating (9 Dec 2026).
+        if (carbs != null && carbs + extra >= p.minCarbs) EatTimers.onBolus(c, at, carbs + extra)
         if (!p.askAfterBolus || carbs == null || carbs + extra < p.minCarbs) return
         if (p.handledBolus == at) return
         p.handledBolus = at
@@ -55,6 +57,7 @@ class BolusReceiver : BroadcastReceiver() {
         if (g <= 0 || p.p.getLong("carbs_seen", 0) == at) return
         p.p.edit().putLong("carbs_seen", at).apply()
         if (type == "hypo") {
+            EatTimers.treated(c)
             val pending = goAsync()
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                 try {
@@ -118,7 +121,7 @@ class BolusReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            Reminders.restore(c); QuickPicks.schedule(c); QuickPicks.refreshSoon(c)
+            Reminders.restore(c); QuickPicks.schedule(c); QuickPicks.refreshSoon(c); EatTimers.restore(c)
             Prefs(c).p.edit().putBoolean("moving_on", false).apply()   // transition updates don't survive a reboot or update
             HeadingHome.sync(c)
         }
