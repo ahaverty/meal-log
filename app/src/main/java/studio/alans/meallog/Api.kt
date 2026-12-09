@@ -265,6 +265,9 @@ class Api(c: Context) {
     suspend fun hypoTreat(grams: Double, at: Long = System.currentTimeMillis()): JSONObject =
         call(post("/hypo", JSONObject().put("grams", grams).put("at", stamp(at)))).also { EatTimers.treated(prefsContext) }
 
+    /** The Treat a low page in one call: [hypo] plus 3 h of readings, markers, forecast, verdict and context. */
+    suspend fun hypoView(): JSONObject = call(req("/hypo/view").build())
+
     /** S01: the same as [hypo] without the suggestion; line "It's working, don't eat more yet." while rising. */
     suspend fun hypoStatus(): JSONObject = call(req("/hypo/status").build())
 

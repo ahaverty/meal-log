@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,11 +107,13 @@ fun sinceLow(min: Int): String {
 }
 
 /**
- * The treat, wait, recheck screen (S01, from Think Like a Pancreas Ch 9): what to take (4 / 8 / 12 g
- * or his own amount, the suggested one filled in), one tap logs it and sets a 15 min recheck that
- * closes itself if he's rising; then a status card ("It's working, don't eat more yet.") and the
- * rebound guide (S17). Opens from meallog://hypo, a low reminder's "Log treatment" or the Plan page.
- * Never insulin; the treatment itself goes into CamAPS as Hypoglycaemia treatment, as the card says.
+ * The Treat a low page (9 Dec 2026 redesign, Alan: "it just says '4 going low', I don't see any arrows, I don't see
+ * any graph"). One look, no CamAPS: the reading big with its arrow, change and age; the last 3 h with what went in
+ * and a dashed "if nothing changes" line; one plain verdict from the server's rules; the grams as big buttons (S01,
+ * Think Like a Pancreas Ch 9: one tap logs it and sets a 15 min recheck that closes itself if he's rising); the last
+ * meal, Boost or Ease-off, Open CamAPS; and the rebound guide (S17). Refreshes every minute and soon after each new
+ * reading. Opens from meallog://hypo, every low warning, a low reminder's "Log treatment" or the Plan page.
+ * Never insulin units; the treatment itself goes into CamAPS as Hypoglycaemia treatment, as the card says.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,28 +122,31 @@ fun HypoScreen() {
     val api = remember { Api(c) }
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
-    var info by remember { mutableStateOf<JSONObject?>(null) }
-    var status by remember { mutableStateOf<JSONObject?>(null) }
+    var data by remember { mutableStateOf<JSONObject?>(null) }
     var rebound by remember { mutableStateOf<Rebound?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var logged by remember { mutableStateOf<String?>(null) }
-    var other by remember { mutableStateOf(false) }
-    var custom by remember { mutableStateOf("") }
 
-    fun applyStatus(s: JSONObject) {
-        status = s
+    fun apply(s: JSONObject) {
+        data = s; err = null
         // rising after a treatment: the recheck has nothing to ask
         val t = s.optJSONObject("treatment")
         if (s.optBoolean("close_recheck") && t != null) Reminders.closeKey(c, "hypo-${t.optString("id")}-recheck", "rising")
     }
+    suspend fun load() {
+        // the page in one call; an older server without /hypo/view still gives the numbers and buttons
+        runCatching { api.hypoView() }.recoverCatching { api.hypo() }.onSuccess(::apply).onFailure { if (data == null) err = it.message }
+    }
     LaunchedEffect(Unit) {
-        runCatching { api.hypo() }.onSuccess { info = it; applyStatus(it) }.onFailure { err = it.message }
+        load()
         runCatching { api.rebound() }.onSuccess { rebound = Rebound.of(it) }
-        while (true) {   // the status follows glucose while the page is open
-            delay(60_000)
-            runCatching { api.hypoStatus() }.onSuccess(::applyStatus)
-            if (rebound?.hasLow == true || status?.optJSONObject("treatment") != null) runCatching { api.rebound() }.onSuccess { rebound = Rebound.of(it) }
+        while (true) {   // every minute, and about 20 s after the next reading is due
+            val at = Api.parseStamp(data?.optJSONObject("glucose")?.optString("at"))
+            val due = at?.let { it + 5 * 60_000L + 20_000L - System.currentTimeMillis() } ?: 60_000L
+            delay(due.coerceIn(15_000L, 60_000L))
+            load()
+            if (rebound?.hasLow == true || data?.optJSONObject("treatment") != null) runCatching { api.rebound() }.onSuccess { rebound = Rebound.of(it) }
         }
     }
 
@@ -151,75 +157,89 @@ fun HypoScreen() {
             runCatching { api.hypoTreat(g) }.onSuccess { r ->
                 r.optJSONArray("reminders").objects().forEach { Reminders.addFrom(c, it) }
                 logged = r.optString("line").ifBlank { "Logged ${g.toInt()} g." }
-                other = false; custom = ""
-                runCatching { api.hypoStatus() }.onSuccess(::applyStatus)
+                load()
             }.onFailure { err = it.message }
             busy = false
         }
     }
 
+    HypoBody(data, rebound, busy, logged, err, ::take)
+}
+
+/** The page itself, from the server's answer (split out so a test can render it with real data). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HypoBody(data: JSONObject?, rebound: Rebound?, busy: Boolean, logged: String?, err: String?, take: (Double) -> Unit) {
+    val c = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var other by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf("") }
+    LaunchedEffect(logged) { if (logged != null) { other = false; custom = "" } }
+    val v = data?.let { LowView.of(it) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        val g = (status ?: info)?.optJSONObject("glucose")
-        if (g != null && g.has("mmol")) {
-            val d = g.optDouble("delta15", 0.0)
-            val trend = when { d <= -0.3 -> "falling"; d >= 0.3 -> "rising"; else -> "steady" }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("%.1f".format(g.optDouble("mmol")), fontSize = 56.sp, fontWeight = FontWeight.Light,
-                    color = if (g.optDouble("mmol") < 3.9) cs.error else cs.onSurface)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.padding(bottom = 10.dp)) {
-                    Text(trend, style = MaterialTheme.typography.titleMedium)
-                    Text("${g.optInt("age_min")} min ago", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                }
-            }
-        } else if (info == null && err == null) {
+        // 1. the reading
+        if (v?.mmol != null) LowHero(v)
+        else if (data == null && err == null) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
 
-        // The status after a treatment: the one line that matters
-        val line = status?.optString("line")?.takeIf { it.isNotBlank() && it != "null" }
-        if (line != null || logged != null) {
-            val working = status?.optBoolean("close_recheck") == true
-            Surface(shape = RoundedCornerShape(24.dp), color = if (working) cs.primaryContainer else cs.surfaceContainerHigh,
-                contentColor = if (working) cs.onPrimaryContainer else cs.onSurface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Column(Modifier.padding(20.dp)) {
-                    status?.optJSONObject("treatment")?.let { t ->
+        // 2. the last 3 h
+        if (v != null && v.readings.size >= 2) Surface(shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            LowChart(v, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp))
+        }
+
+        // 3. the verdict, in plain words
+        val treatment = data?.optJSONObject("treatment")
+        val line = v?.verdict ?: data?.optString("line")?.takeIf { it.isNotBlank() && it != "null" } ?: logged
+        if (line != null) {
+            val act = v?.state in setOf("low", "falling") && v?.takeG != null
+            val good = v?.state in setOf("working", "turned_up", "rebound") || data?.optBoolean("close_recheck") == true
+            Surface(shape = RoundedCornerShape(24.dp),
+                color = when { act -> cs.errorContainer; good -> cs.primaryContainer; else -> cs.surfaceContainerHigh },
+                contentColor = when { act -> cs.onErrorContainer; good -> cs.onPrimaryContainer; else -> cs.onSurface },
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Column(Modifier.padding(18.dp)) {
+                    Text(Api.localClocks(line) ?: line, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    val took = treatment?.let { t ->
                         val at = Api.parseStamp(t.optString("at"))
-                        Text("Took ${t.optDouble("grams").let { if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it) }} g" +
-                            (at?.let { " at ${Api.hhmm(it)}" } ?: ""), style = MaterialTheme.typography.labelLarge)
+                        "Took ${t.optDouble("grams").let { if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it) }} g" +
+                            (at?.let { " at ${Api.hhmm(it)}" } ?: "")
                     }
-                    Text(line ?: logged!!, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp))
-                    if (logged != null && line != null && logged != line) Text(logged!!, style = MaterialTheme.typography.bodyMedium,
+                    val recheck = v?.recheckAt?.takeIf { it > System.currentTimeMillis() }?.let { "check again at ${Api.hhmm(it)}" }
+                    listOfNotNull(took, recheck).joinToString(", ").ifBlank { null }?.let {
+                        Text(it.replaceFirstChar { ch -> ch.uppercase() }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (logged != null && logged != line) Text(logged, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
 
-        // What to take
-        val sug = info?.optJSONObject("suggest")
-        val suggested = sug?.optInt("grams", 0)?.takeIf { it > 0 }
+        // 4. what to do
+        val sug = data?.optJSONObject("suggest")
+        // the verdict's amount when it says take something; none filled in when it says wait (older server: the suggestion)
+    val suggested = if (v?.state != null) v.takeG else sug?.optInt("grams", 0)?.takeIf { it > 0 }
         val options = sug?.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optInt(it) } }?.filter { it > 0 }
             ?.ifEmpty { null } ?: listOf(4, 8, 12)
         Text("WHAT DID YOU TAKE?", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
-            color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp))
-        if (sug != null) {
-            Text(sug.optString("why"), style = MaterialTheme.typography.bodyMedium)
-            sug.optString("enter").takeIf { it.isNotBlank() }?.let {
-                Text("In CamAPS: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { o ->
-                val mod = Modifier.weight(1f).height(64.dp).semantics { contentDescription = "Took $o grams" }
-                if (o == suggested) Button(onClick = { take(o.toDouble()) }, enabled = !busy, modifier = mod) {
-                    Text("$o g", style = MaterialTheme.typography.titleLarge)
-                } else OutlinedButton(onClick = { take(o.toDouble()) }, enabled = !busy, modifier = mod) {
-                    Text("$o g", style = MaterialTheme.typography.titleLarge)
+                val mod = Modifier.weight(1f).height(68.dp).semantics { contentDescription = "Took $o grams" }
+                val label: @Composable () -> Unit = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Took", style = MaterialTheme.typography.labelMedium)
+                        Text("$o g", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    }
                 }
+                if (o == suggested) Button(onClick = { take(o.toDouble()) }, enabled = !busy, modifier = mod,
+                    contentPadding = PaddingValues(4.dp)) { label() }
+                else OutlinedButton(onClick = { take(o.toDouble()) }, enabled = !busy, modifier = mod,
+                    contentPadding = PaddingValues(4.dp)) { label() }
             }
-            OutlinedButton(onClick = { other = !other }, enabled = !busy, modifier = Modifier.weight(1f).height(64.dp)) {
+            OutlinedButton(onClick = { other = !other }, enabled = !busy, modifier = Modifier.weight(1f).height(68.dp),
+                contentPadding = PaddingValues(4.dp)) {
                 Text("Other", style = MaterialTheme.typography.titleSmall)
             }
         }
@@ -229,18 +249,33 @@ fun HypoScreen() {
                 OutlinedTextField(custom, { custom = it.take(4) }, Modifier.weight(1f), singleLine = true,
                     label = { Text("Grams") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { grams?.let(::take) }))
+                    keyboardActions = KeyboardActions(onDone = { grams?.let(take) }))
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { grams?.let(::take) }, enabled = grams != null && !busy) { Text("Log") }
+                Button(onClick = { grams?.let(take) }, enabled = grams != null && !busy) { Text("Log") }
             }
         }
         if (busy) Text("Logging…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp))
         err?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
-        Text("Then wait 15 minutes before taking more. A recheck is set; it closes itself if you're rising.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, start = 4.dp))
+        sug?.optString("enter")?.takeIf { it.isNotBlank() }?.let {
+            Text("In CamAPS: $it. Then wait 15 min before taking more; a recheck is set and closes itself if you're rising.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, start = 4.dp))
+        }
 
-        rebound?.takeIf { it.hasLow }?.let { ReboundCard(it, Modifier.padding(top = 20.dp)) }
+        // 5. context: the last meal, Boost / Ease-off, CamAPS
+        if (v != null) {
+            FlowRow(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val bits = listOfNotNull(v.lastMeal?.let { Api.localClocks(it) }, v.mode?.let { Api.localClocks(it) } ?: "No Boost or Ease-off")
+                Text(bits.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically))
+                Camaps.installed(c)?.let { pkg ->
+                    TextButton(onClick = { c.startActivity(c.packageManager.getLaunchIntentForPackage(pkg)!!) }) { Text("Open CamAPS") }
+                }
+            }
+        }
+
+        rebound?.takeIf { it.hasLow }?.let { ReboundCard(it, Modifier.padding(top = 16.dp)) }
     }
 }
 
