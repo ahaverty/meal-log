@@ -90,7 +90,7 @@ class BolusReceiver : BroadcastReceiver() {
             Notify.channel(c, "auto_log", "Logged for you", NotificationManager.IMPORTANCE_LOW, sound = false)
             c.getSystemService(NotificationManager::class.java).notify(7, NotificationCompat.Builder(c, "auto_log")
                 .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
-                .setTimeoutAfter(3 * 3600_000L).build())
+                .setTimeoutAfter(NotifLife.life(NotifLife.Kind.Logged)!!).build())
         }
 
         fun open(c: Context, at: Long, units: Double, carbs: Double) {
@@ -112,7 +112,7 @@ class BolusReceiver : BroadcastReceiver() {
                 .setContentTitle("What are you eating?")
                 .setContentText("${carbs.toInt()} g at ${Api.hhmm(at)}. Tap to log it.")
                 .setContentIntent(pi).setAutoCancel(true)
-                .setTimeoutAfter(2 * 3600_000L)
+                .setTimeoutAfter(NotifLife.life(NotifLife.Kind.Sheet)!!)
                 .build()
             c.getSystemService(NotificationManager::class.java).notify(Notify.SHEET, n)
         }

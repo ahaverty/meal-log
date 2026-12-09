@@ -242,6 +242,7 @@ object Reminders {
     /** The food for that meal got logged (or "nothing to log"): its reminder is done. */
     fun mealLogged(c: Context, at: Long) {
         open(c).filter { it.meal != 0L && kotlin.math.abs(it.meal - at) < 60_000L }.forEach { close(c, it.id, Reminder.DONE) }
+        nm(c).cancel(Notify.SHEET)
     }
 
     /** CamAPS shows Boost / Ease-off started (FX Watcher): the reminder to start it is done. */
@@ -255,16 +256,24 @@ object Reminders {
     /** Closes reminders nobody answered long ago. Runs on app open, boot and every ring. */
     fun sweep(c: Context) {
         val now = System.currentTimeMillis()
-        val stale = open(c).filter { now - it.at > STALE_MS }
+        val stale = open(c).filter { r -> NotifLife.kind(r).let { k ->
+            if (NotifLife.life(k) == null) now - r.at > STALE_MS else NotifLife.expired(k, r.at, now) } }
         stale.forEach { unschedule(c, it.id); nm(c).cancel(1000 + it.id); AlertOverlay.hide(it.id) }
         save(c, all(c).map { if (it in stale) it.copy(state = Reminder.MISSED, closedAt = now, note = "never answered") else it })
     }
 
     fun restore(c: Context) {
         sweep(c)
+        clearClosedNotes(c)
         val now = System.currentTimeMillis()
         open(c).forEach { if (it.at > now) schedule(c, it.id, it.at) else runCatching { ring(c, it.id, null, BolusCheck.cached(c)) } }
         runCatching { BolusCheck.restore(c) }
+    }
+
+    /** Takes away notes left up for reminders that are closed (after a reboot, update or process death). */
+    fun clearClosedNotes(c: Context, now: Long = System.currentTimeMillis()) {
+        val nm = nm(c)
+        all(c).filter { !it.open && !NotifLife.keepAfterRestore(it.state, it.closedAt, now) }.forEach { nm.cancel(1000 + it.id) }
     }
 
     private fun schedule(c: Context, id: Int, at: Long) {
@@ -376,6 +385,7 @@ object Reminders {
                 .apply { v.actionUrl?.let { addAction(0, v.actionLabel ?: "Open", openUrl(c, it, id)) } }
                 .addAction(0, "Done", pi(c, ACTION_DONE, id))
                 .setSilent(true).setOnlyAlertOnce(true).setOngoing(true)
+                .setTimeoutAfter(back - now + 5 * 60_000L)
                 .build())
             AlertOverlay.hide(id)
             schedule(c, id, back)
@@ -383,6 +393,11 @@ object Reminders {
             return
         }
         if (now - r.at > STALE_MS) { sweep(c); return }
+        val kind = NotifLife.kind(r)
+        if (kind != NotifLife.Kind.Bolus && kind != NotifLife.Kind.Check && NotifLife.expired(kind, r.at, now)) {
+            close(c, id, Reminder.MISSED, "expired")   // its time has gone (Boost at 22:30, an hour later): no note left up
+            return
+        }
         val nm = nm(c)
         if (r.rings >= NAG_MAX) {   // asked 4 times, no answer: close it as missed and say so once
             close(c, id, Reminder.MISSED, "no answer")
@@ -393,6 +408,7 @@ object Reminders {
                 .setContentIntent(open(c, "reminders"))
                 .addAction(0, "I did it", pi(c, ACTION_DONE, id))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setTimeoutAfter(NotifLife.life(NotifLife.Kind.Missed)!!)
                 .build())
             return
         }
@@ -417,9 +433,11 @@ object Reminders {
                 .addAction(0, "Done", pi(c, ACTION_DONE, id))
                 .addAction(0, "Skip", pi(c, ACTION_SKIP, id))
                 .setSilent(true).setOnlyAlertOnce(true)
-                .setTimeoutAfter(STALE_MS)
+                .apply { NotifLife.left(kind, r.at, now)?.let(::setTimeoutAfter) }
                 .build())
             update(c, id) { it.copy(rings = ringNo) }
+            // the end of its life is an alarm too, so the reminder closes even if the app is gone by then
+            NotifLife.left(kind, r.at, now)?.let { schedule(c, id, now + it) }
             return
         }
         // The bolus alarm: the verdict as its title and line, opening the plan; Run in CamAPS when it can run it.

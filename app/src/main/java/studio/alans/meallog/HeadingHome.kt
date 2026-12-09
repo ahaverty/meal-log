@@ -184,7 +184,7 @@ object HeadingHome {
         val n = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title).setContentText(steps.firstOrNull() ?: plan.optString("summary"))
             .setStyle(NotificationCompat.BigTextStyle().bigText((steps + "Overnight glucose checks are set (they only ring if you're dropping).").joinToString("\n")))
-            .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
+            .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(3 * 3600_000L)
             .addAction(0, "Not yet", pi(c, ACT_NOT_YET))
             .build()
         runCatching { nm.notify(NOTE_ID, n) }

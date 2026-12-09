@@ -69,7 +69,7 @@ object PlanAutoLog {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi).setAutoCancel(true)
-            .setTimeoutAfter(2 * 3600_000L)
+            .setTimeoutAfter(NotifLife.life(NotifLife.Kind.Logged)!!)
             .build()
         c.getSystemService(NotificationManager::class.java).notify(Notify.SHEET, n)
     }

@@ -41,6 +41,32 @@ Long-press the icon for shortcuts. Links open pages too: `meallog://plan?text=..
 `meallog://log`, `meallog://reminders`, `meallog://remind?min=15&text=...`, `meallog://settings`,
 `meallog://hypo`, `meallog://out`, `meallog://experiments`.
 
+## Notification lifetimes
+
+Every notification clears itself when what it is about happens, and otherwise ends at a set time (`NotifLife.kt`,
+9 Dec 2026). An urgent one still unanswered (a bolus not seen, a glucose check that is still true) is never cleared
+early; it keeps nagging and then turns into a "Missed" note. After a reboot or update, notes for anything already
+closed are taken away.
+
+| Notification | Clears when | Otherwise ends |
+|---|---|---|
+| Bolus alarm (rings, popup) | CamAPS shows the bolus (FX Watcher), Done, Skip, plan replaced or cancelled | never while unanswered: nags every 5 min, then Missed |
+| Bolus check "Wait 10 min" / "Don't bolus yet" | the recheck rings, bolus seen, Done | 5 min after its recheck time |
+| Glucose check ("if under 5 and falling") | glucose no longer matches (checked with live glucose on every ring, every 5 min) | Missed after 4 rings; closed 30 min after its time |
+| Plan step (Boost at 22:30, slow meal) | Done, Skip, Boost or Ease-off seen started, plan replaced or cancelled | 45 min after its time |
+| Log what you ate | the meal is logged (app, sheet or voice) | 2 h after its time |
+| Missed note | "I did it" | 2 h |
+| Countdown to the next reminder | nothing open in the next 6 h | follows the reminders |
+| What are you eating? (sheet) | the sheet is opened or the meal is logged | 2 h |
+| Logged for you / Logged from your plan | | 1 h |
+| Meal plan ready / didn't work | the app is opened | 1 h |
+| Planning (progress) | the plan is ready, fails or is cancelled | with the plan |
+| Eat timer notes | eating starts, a hypo treatment is logged, the timer ends | the end of the timer |
+| Heading home | Not yet, or the night ends | 3 h |
+| Bolus backstop (phone note from the server) | the bolus is seen or the app reports it has it | 1 h (HA `timeout`) |
+| Meal question (phone note from the server) | answered, logged elsewhere or "Nothing to log" | 24 h |
+| Dinner heads-up / dinner bolus (server) | | 3 h / 45 min |
+
 ## Setup
 
 1. Install or update FX Watcher 3.11.0+ **before** Meal Log (Android only grants FX Watcher's

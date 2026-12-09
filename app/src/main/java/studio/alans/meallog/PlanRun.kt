@@ -290,7 +290,7 @@ class PlanService : Service() {
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(PlanRun.openIntent(c)).setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_STATUS)
-                .setTimeoutAfter(60 * 60_000L)
+                .setTimeoutAfter(NotifLife.life(NotifLife.Kind.PlanReady)!!)
                 .build()
             runCatching { c.getSystemService(NotificationManager::class.java).notify(READY_ID, n) }
         }
