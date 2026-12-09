@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -139,6 +140,9 @@ private fun on(c: Color) = if (c.luminance() > 0.4f) Color.Black else Color.Whit
 /**
  * The bolus step's dense subline as chips: when (clock), glucose now (band colour, arrow), tap glucose (tap for why),
  * the live check's verdict with its reason, its "Did you eat it all?" answers, and a collapsible Why.
+ * Glucose now is the shared glance (9 Dec 2026: the watch's word and colour, "7.2 Falling, may go low"), read every
+ * minute while the card is up; the plan's own reading and trend only when there is no fresh glance.
+ * Past lows named in the lines (dip, low, significant low) carry their tier colour.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -146,6 +150,15 @@ fun BolusChips(m: CardModel, onAte: (String) -> Unit) {
     val ink = LocalContentColor.current
     var tapOpen by remember { mutableStateOf(false) }
     var whyOpen by remember { mutableStateOf(false) }
+    val c = LocalContext.current
+    var live by remember { mutableStateOf<Pair<Long, Glance>?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { Api(c).glance() }.getOrNull()?.let { j -> Glance.of(j)?.let { live = System.currentTimeMillis() to it } }
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+    val glance = live?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000L && it.second.value != null }?.second
     val v = m.verdict?.takeIf { m.pending }
     val tap = if (v?.tap == true) true else m.tap
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp).animateContentSize()) {
@@ -153,7 +166,13 @@ fun BolusChips(m: CardModel, onAte: (String) -> Unit) {
             m.timing?.let { t ->
                 Chip(t, ink.copy(alpha = 0.10f), ink, lead = { Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(16.dp), tint = ink) })
             }
-            (v?.mmol ?: m.mmol)?.let { g ->
+            if (glance != null) {
+                val band = BandColors.all()[glance.band ?: LowView.band(glance.value!!)]
+                Chip(String.format(java.util.Locale.US, "%.1f", glance.value) + " " + glance.label, band, on(band), lead = {
+                    (glance.arrow?.takeIf { it in LowView.ANGLES } ?: ARROWS[glance.trend])?.let { a ->
+                        TrendArrow(a, on(band), Modifier.size(16.dp)) }
+                })
+            } else (v?.mmol ?: m.mmol)?.let { g ->
                 val band = BandColors.of(g)
                 val trend = v?.trend ?: m.trend
                 Chip(String.format(java.util.Locale.US, "%.1f", g) + (trend?.let { " $it" } ?: ""), band, on(band), lead = {
@@ -170,7 +189,7 @@ fun BolusChips(m: CardModel, onAte: (String) -> Unit) {
             color = ink.copy(alpha = 0.85f), modifier = Modifier.padding(top = 6.dp))
         if (v != null && v.verdict != "done") VerdictLine(v, onAte)
         m.why?.let { why ->
-            Text(if (whyOpen) "Why? $why" else "Why?", style = MaterialTheme.typography.bodyMedium,
+            Text(if (whyOpen) LowTier.annotate("Why? $why") else AnnotatedString("Why?"), style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (whyOpen) FontWeight.Normal else FontWeight.SemiBold, color = ink.copy(alpha = 0.85f),
                 modifier = Modifier.padding(top = 8.dp).clickable { whyOpen = !whyOpen })
         }
@@ -192,7 +211,7 @@ private fun VerdictLine(v: Verdict, onAte: (String) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text("as of ${Api.hhmm(v.asOf)}", style = MaterialTheme.typography.labelMedium, color = ink.copy(alpha = 0.65f))
         }
-        if (v.line.isNotBlank()) Text(v.line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        if (v.line.isNotBlank()) Text(LowTier.annotate(v.line), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
         if (v.verdict == "ask") Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { onAte("all") }) { Text("All") }
             OutlinedButton(onClick = { onAte("half") }) { Text("About half") }

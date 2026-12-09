@@ -343,6 +343,10 @@ class Api(c: Context) {
     /** Dexcom G7 and pump site life for the Plan page's two slim lines (meal-sync care_lines.py). */
     suspend fun care(): JSONObject = call(req("/care").build())
 
+    /** The shared glance status (the watch's word and colour) and the shared low tiers, from meal-sync. */
+    suspend fun glance(): JSONObject = call(req("/glance").build())
+    suspend fun lows(hours: Int = 48): JSONObject = call(req("/lows?hours=$hours").build())
+
     suspend fun adoptPlan(job: String) {
         call(post("/plan/$job/adopt", JSONObject()))
     }

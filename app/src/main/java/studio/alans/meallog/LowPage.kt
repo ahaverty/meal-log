@@ -57,11 +57,19 @@ data class LowView(
     val readings: List<Pair<Long, Double>>, val forecast: List<Pair<Long, Double>>, val marks: List<LowMark>,
     val verdict: String?, val state: String?, val takeG: Int?, val lastMeal: String?, val mode: String?,
     val from: Long, val to: Long, val recheckAt: Long?,
+    /** The shared glance status (the watch's word and colour) and the last 48 h of lows with their tier. */
+    val glance: Glance? = null, val lows: List<LowEpisode> = emptyList(),
 ) {
+    /** The word beside the number: the shared glance label, else the band word. */
+    fun word(): String? = glance?.label ?: mmol?.let { BAND_WORDS[band(it)] }
+
+    /** The colour band for the number: the glance key, else the reading's band. */
+    fun bandIndex(): Int? = glance?.band ?: mmol?.let { band(it) }
+
     val stale get() = (ageMin ?: 99) > STALE_MIN
 
     /** The CGM arrow, or one read off the last 15 min when the CGM sent none (Dexcom's rate bands). */
-    fun arrowOrDerived(): String? = arrow?.takeIf { it in ANGLES } ?: delta15?.let { d ->
+    fun arrowOrDerived(): String? = arrow?.takeIf { it in ANGLES } ?: glance?.arrow?.takeIf { it in ANGLES } ?: delta15?.let { d ->
         val perMin = d / 15.0
         when {
             perMin >= 0.167 -> "DoubleUp"; perMin >= 0.111 -> "SingleUp"; perMin >= 0.056 -> "FortyFiveUp"
@@ -116,7 +124,8 @@ data class LowView(
                     Api.parseStamp(m.optString("at"))?.let { LowMark(it, m.optString("kind"), m.optString("label")) } },
                 v.s("line") ?: j.s("line"), v.s("state"), if (v.has("take_g") && !v.isNull("take_g")) v.optInt("take_g") else null,
                 ctx.s("last_meal"), ctx.s("mode"),
-                Api.parseStamp(j.s("from")) ?: (to - 3 * 3_600_000L), to, Api.parseStamp(j.s("recheck_at")))
+                Api.parseStamp(j.s("from")) ?: (to - 3 * 3_600_000L), to, Api.parseStamp(j.s("recheck_at")),
+                Glance.of(j.optJSONObject("glance")), j.optJSONArray("lows").objects().mapNotNull { LowEpisode.of(it) })
         }
 
         /** "-0.4 in 5 min" (a real minus sign, one decimal). */
@@ -187,20 +196,24 @@ private fun DrawScope.translateAcross(angle: Float, by: Float, block: DrawScope.
     drawContext.transform.translate(-(kotlin.math.cos(rad) * by).toFloat(), -(kotlin.math.sin(rad) * by).toFloat())
 }
 
-/** Hero: the number coloured by band (with the band word beside it, never colour alone), the arrow, the 5 min change, its age. */
+/**
+ * Hero: the number coloured by the shared glance key (with its word beside it, "Low in ~20 min", never colour alone;
+ * the band and band word when there is no glance), the arrow, the 5 min change, its age.
+ */
 @Composable
 fun LowHero(v: LowView) {
     val cs = MaterialTheme.colorScheme
     val mmol = v.mmol ?: return
-    val col = BandColors.of(mmol)
+    val col = BandColors.all()[v.bandIndex() ?: LowView.band(mmol)]
+    val word = v.word() ?: LowView.BAND_WORDS[LowView.band(mmol)]
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("%.1f".format(mmol), fontSize = 64.sp, fontWeight = FontWeight.Medium, color = if (v.stale) cs.onSurfaceVariant else col,
-            modifier = Modifier.semantics { contentDescription = "Glucose %.1f, %s".format(mmol, LowView.BAND_WORDS[LowView.band(mmol)]) })
+            modifier = Modifier.semantics { contentDescription = "Glucose %.1f, %s".format(mmol, word) })
         Spacer(Modifier.width(6.dp))
         if (!v.stale) TrendArrow(v.arrowOrDerived(), col, Modifier.size(52.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(LowView.BAND_WORDS[LowView.band(mmol)], style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            Text(word, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface)
             LowView.deltaText(v.delta5)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface) }
             Text(LowView.ageText(v.ageMin), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)

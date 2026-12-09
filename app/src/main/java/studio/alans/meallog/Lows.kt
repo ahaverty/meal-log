@@ -64,7 +64,12 @@ data class Band(val min: Int, val p25: Double, val median: Double, val p75: Doub
 /** The rebound guide from GET /app/rebound, ready to draw. Pure (tests). */
 data class Rebound(val bands: List<Band>, val today: List<Pair<Int, Double>>, val lowAt: Long?, val nadir: Double?,
                    val line: String?, val warnings: List<String>, val lows: Int, val days: Int, val treatedG: Int?,
-                   val peakLow: Double?, val peakHigh: Double?, val above10: Int?, val n: Int?) {
+                   val peakLow: Double?, val peakHigh: Double?, val above10: Int?, val n: Int?,
+                   /** The low's shared tier ("dip", "low", "significant", "severe"), when meal-sync could read it. */
+                   val tier: String? = null) {
+    /** "dip", "low", "significant low": the word for this low. */
+    val word: String get() = tier?.let { LowTier.word(it) } ?: "low"
+
     val hasLow get() = lowAt != null
 
     /** The typical band nearest to [min] (within 10 min), for the readout. */
@@ -94,7 +99,8 @@ data class Rebound(val bands: List<Band>, val today: List<Pair<Int, Double>>, va
                 j.optInt("lows_used"), j.optInt("days", 60),
                 if (j.has("treated_g") && !j.isNull("treated_g")) j.optInt("treated_g") else null,
                 d(typ, "peak_p25"), d(typ, "peak_p75"),
-                if (typ.has("above10")) typ.optInt("above10") else null, if (typ.has("n")) typ.optInt("n") else null)
+                if (typ.has("above10")) typ.optInt("above10") else null, if (typ.has("n")) typ.optInt("n") else null,
+                low?.optString("tier")?.takeIf { it in LowTier.TIERS })
         }
     }
 }
@@ -200,7 +206,8 @@ fun HypoBody(data: JSONObject?, rebound: Rebound?, busy: Boolean, logged: String
                 contentColor = when { act -> cs.onErrorContainer; good -> cs.onPrimaryContainer; else -> cs.onSurface },
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
                 Column(Modifier.padding(18.dp)) {
-                    Text(Api.localClocks(line) ?: line, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(LowTier.annotate(Api.localClocks(line) ?: line), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold)
                     val took = treatment?.let { t ->
                         val at = Api.parseStamp(t.optString("at"))
                         "Took ${t.optDouble("grams").let { if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it) }} g" +
@@ -210,7 +217,7 @@ fun HypoBody(data: JSONObject?, rebound: Rebound?, busy: Boolean, logged: String
                     listOfNotNull(took, recheck).joinToString(", ").ifBlank { null }?.let {
                         Text(it.replaceFirstChar { ch -> ch.uppercase() }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
                     }
-                    if (logged != null && logged != line) Text(logged, style = MaterialTheme.typography.bodyMedium,
+                    if (logged != null && logged != line) Text(LowTier.annotate(logged), style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -276,6 +283,41 @@ fun HypoBody(data: JSONObject?, rebound: Rebound?, busy: Boolean, logged: String
         }
 
         rebound?.takeIf { it.hasLow }?.let { ReboundCard(it, Modifier.padding(top = 16.dp)) }
+
+        // 6. the last 48 h of lows, named by the shared tiers (dip, low, significant low), colour and word together
+        if (v != null && v.lows.isNotEmpty()) RecentLows(v.lows, Modifier.padding(top = 16.dp))
+    }
+}
+
+/** The last lows, newest first: a tier-coloured dot, "Significant low to 2.8", and when and for how long. */
+@Composable
+fun RecentLows(lows: List<LowEpisode>, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth()) {
+        Text("LOWS IN THE LAST 48 HOURS", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp,
+            color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        lows.forEach { e ->
+            val col = LowTier.color(e.tier)
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(10.dp)) { drawCircle(col) }
+                Spacer(Modifier.width(10.dp))
+                Text(e.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold, color = col, modifier = Modifier.weight(1f))
+                Text(RecentLows.whenText(e, System.currentTimeMillis()), style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+object RecentLows {
+    /** "now", "15:06, 15 min under", "Tue 19:31, 25 min under". Pure (tests). */
+    fun whenText(e: LowEpisode, now: Long): String {
+        if (e.ongoing) return "now"
+        val at = e.lowestAt ?: return ""
+        val sameDay = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).let { it.format(java.util.Date(at)) == it.format(java.util.Date(now)) }
+        val clock = if (sameDay) Api.hhmm(at) else java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.UK).format(java.util.Date(at))
+        return clock + (e.minutesUnder?.let { ", $it min under" } ?: "")
     }
 }
 
@@ -287,13 +329,14 @@ fun ReboundCard(r: Rebound, modifier: Modifier = Modifier, compact: Boolean = fa
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("After the ${r.lowAt?.let { Api.hhmm(it) } ?: ""} low" + (r.nadir?.let { " (%.1f)".format(it) } ?: ""),
+                    Text(LowTier.annotate("After the ${r.lowAt?.let { Api.hhmm(it) } ?: ""} ${r.word}" +
+                        (r.nadir?.let { " (%.1f)".format(it) } ?: "")),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     r.treatedG?.let { Text("Treated with $it g", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
                 }
                 if (onOpen != null) TextButton(onClick = onOpen) { Text("Open") }
             }
-            r.line?.let { Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp)) }
+            r.line?.let { Text(LowTier.annotate(it), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp)) }
             r.warnings.forEach { w ->
                 Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, contentColor = cs.onErrorContainer,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {

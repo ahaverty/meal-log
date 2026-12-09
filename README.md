@@ -95,7 +95,11 @@ Meal Log keeps no food data itself. It talks to a small HTTP server you run next
 | `GET /plan/<job>` | `{state: working/done/failed, text, session, extras: {eat_in_min, bolus_in_min, bolus_when, carbs, slow_carbs, reminders: [{in_min, text}], summary}}` |
 
 | `GET /hypo`, `POST /hypo {grams, at}`, `GET /hypo/status` | what to take for a low, log it (returns the recheck reminder), how it's going |
-| `GET /rebound?at=` | `{bands: [{min, p25, median, p75}], today: [{min, mmol}], low, line, warnings}` |
+| `GET /rebound?at=` | `{bands: [{min, p25, median, p75}], today: [{min, mmol}], low: {at, nadir, tier?}, line, warnings}` |
+| `GET /hypo/view` | the Treat a low page in one call: readings, forecast, markers, verdict, plus `glance` and `lows` (below) |
+| `GET /glance` | the shared glance status: `{label, key, level, trend, arrow, value, low_in_min, colour}` |
+| `GET /lows?hours=48` | the shared low tiers: `{episodes: [{tier, words, label, lowest, lowest_at, minutes_under, ongoing, colour}]}` |
+| `GET /care` | `{sensor: {start, end, grace_end, exact}, site: {start, end}}` for the two slim lines |
 | `GET /out`, `POST /out/start {place?}`, `POST /out/course` (as `/plan`), `POST /out/drink`, `POST /out/leaving {walking, walk_min}`, `POST /out/close` | eating out |
 | `GET /experiments`, `GET /experiments/<id>` | the experiments list and one's before/after |
 
@@ -104,6 +108,13 @@ Reminders (`extras.reminders`, `checks`) may carry `id` (same id replaces), `if_
 `close_if: "rising"` and `action: {label, url}` (a button that opens that page).
 
 `food` is `{food_id, name, quantity, unit, carbs}`.
+
+**Glucose words and low names (9 Dec 2026).** Whatever Meal Log says about glucose *now* (the Treat a low page's
+word and colour, the glucose chip on the plan card) is the shared glance status, the same as the watch and FX
+Watcher's widget: a 15 min fit, labels like "Low in ~20 min", "Falling, may go low", "Significant low", coloured
+by key (low and low_soon red, low_side amber, ok green, high orange, very_high purple; `Glance`, `BandColors`).
+A past low is named by the shared tiers with its colour beside the word (`LowTier`): dip amber, low red,
+significant and severe low deep red. Only the server works these out; the app shows them.
 
 ## Building
 
