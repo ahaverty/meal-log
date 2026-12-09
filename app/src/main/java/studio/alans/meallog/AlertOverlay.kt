@@ -28,10 +28,12 @@ object AlertOverlay {
     private var shown: View? = null
     private var shownId = -1
 
-    fun show(c: Context, id: Int, title: String, text: String) {
+    /** [open]: where tapping the popup goes (a bolus opens its plan). [actions]: extra (label, meallog:// url) buttons. */
+    fun show(c: Context, id: Int, title: String, text: String, open: String = "meallog://reminders",
+             actions: List<Pair<String, String>> = emptyList()) {
         if (!Settings.canDrawOverlays(c)) return
         val app = c.applicationContext
-        main.post { runCatching { card(app, id, title, text) } }
+        main.post { runCatching { card(app, id, title, text, open, actions) } }
     }
 
     /** Takes the popup away if it belongs to [id] (or any, with -1). */
@@ -44,7 +46,7 @@ object AlertOverlay {
         }
     }
 
-    private fun card(c: Context, id: Int, title: String, text: String) {
+    private fun card(c: Context, id: Int, title: String, text: String, open: String, actions: List<Pair<String, String>>) {
         shown?.let { old -> runCatching { c.getSystemService(WindowManager::class.java).removeView(old) } }
         shown = null
         val wm = c.getSystemService(WindowManager::class.java)
@@ -64,13 +66,11 @@ object AlertOverlay {
             }
             elevation = 14 * dp
         }
-        val openApp = View.OnClickListener {
-            hide(id)
-            runCatching {
-                c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("meallog://reminders"), c, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-            }
+        fun go(url: String) = runCatching {
+            c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), c, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
+        val openApp = View.OnClickListener { hide(id); go(open) }
         card.addView(tv("MEAL LOG · URGENT", 11f, alert, bold = true).apply { setOnClickListener(openApp) })
         card.addView(tv(title, 19f, Color.WHITE, bold = true).apply { setPadding(0, px(2), 0, 0); setOnClickListener(openApp) })
         if (text.isNotBlank()) card.addView(tv(text, 13f, Color.parseColor("#B8C4D6")).apply {
@@ -87,10 +87,16 @@ object AlertOverlay {
             setOnClickListener { hide(id); act() }
         }
         val gap = LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8) }
-        row.addView(button("Skip", false) { Reminders.answer(c, id, Reminders.Answer.SKIP) }, gap)
+        if (actions.isEmpty()) row.addView(button("Skip", false) { Reminders.answer(c, id, Reminders.Answer.SKIP) }, gap)
         row.addView(button("Quiet 5 min", false) { Reminders.answer(c, id, Reminders.Answer.SNOOZE) }, gap)
-        row.addView(button("Done", true) { Reminders.answer(c, id, Reminders.Answer.DONE) }, gap)
+        row.addView(button("Done", actions.isEmpty()) { Reminders.answer(c, id, Reminders.Answer.DONE) }, gap)
         card.addView(row)
+        // the bolus alarm's own first: Run in CamAPS / Open plan, or the "Did you eat it all?" answers
+        if (actions.isNotEmpty()) {
+            val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, 0, 0, px(6)) }
+            actions.forEachIndexed { i, (label, url) -> top.addView(button(label, i == 0) { go(url) }, gap) }
+            card.addView(top, card.childCount - 1)
+        }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,

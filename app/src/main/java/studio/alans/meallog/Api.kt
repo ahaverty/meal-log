@@ -58,7 +58,11 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 /** A course planned in restaurant mode: the night so far (session), with its checks. */
                 val eatingOut: JSONObject? = null,
                 /** This meal is a settings test run: extras.test_day {experiment_id, label, rules, counts, ...}. */
-                val testDay: JSONObject? = null) {
+                val testDay: JSONObject? = null,
+                /** One plain line on why the bolus is when it is (extras.bolus_why, 9 Dec 2026); "" from older servers. */
+                val bolusWhy: String = "",
+                /** He tapped "I've started eating" (ms): the bolus counts from this bite, not the planned one. */
+                val startedAt: Long = 0) {
     /** When [min] minutes into the plan falls, after any move. */
     fun at(min: Int): Long = madeAt + shiftMs + min * 60_000L
     /** When he planned to start eating. */
@@ -68,8 +72,9 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
         .put("made_at", madeAt).put("shift_ms", shiftMs).put("extras", JSONObject().put("eat_in_min", eatInMin).put("bolus_in_min", bolusInMin)
             .put("bolus_when", bolusWhen).put("carbs", carbs).put("slow_carbs", slowCarbs).put("summary", summary)
             .put("reminders", JSONArray().apply { steps.forEach { put(it.json()) } })
-            .put("camaps", camaps).put("menu", menu).put("under10", under10).put("test_day", testDay))
-        .put("eating_out", eatingOut)
+            .put("camaps", camaps).put("menu", menu).put("under10", under10).put("test_day", testDay)
+            .put("bolus_why", bolusWhy.ifBlank { null }))
+        .put("eating_out", eatingOut).put("started_at", startedAt)
 
     companion object {
         fun of(j: JSONObject, asked: String = j.optString("asked"), madeAt: Long = j.optLong("made_at", System.currentTimeMillis())): Plan {
@@ -85,7 +90,9 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 j.optLong("shift_ms", 0),
                 x.optJSONObject("under10")?.takeIf { it.length() > 0 },
                 j.optJSONObject("eating_out"),
-                x.optJSONObject("test_day")?.takeIf { it.length() > 0 })
+                x.optJSONObject("test_day")?.takeIf { it.length() > 0 },
+                x.optString("bolus_why").takeIf { it != "null" }.orEmpty().trim(),
+                j.optLong("started_at", 0))
         }
     }
 }
@@ -305,6 +312,39 @@ class Api(c: Context) {
 
     suspend fun skip(at: Long) {
         call(post("/skip", JSONObject().put("at", stamp(at))))
+    }
+
+    /** The live bolus check (meal-sync bolus_check.py): one try, never longer than [ms], so an alarm never waits on it. */
+    suspend fun bolusCheck(bolusAt: Long, seen: Boolean, waits: Int, plan: String, biteAt: Long?, ms: Long): JSONObject =
+        withContext(Dispatchers.IO) {
+            val q = http.newBuilder().callTimeout(ms, TimeUnit.MILLISECONDS).build()
+            val args = mutableMapOf("bolus_at" to stamp(bolusAt), "seen" to if (seen) "1" else "0", "waits" to "$waits", "plan" to plan)
+            if (biteAt != null) args["bite_at"] = stamp(biteAt)
+            q.newCall(req("/bolus-check", args).build()).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                if (!r.isSuccessful || !body.trimStart().startsWith("{")) throw RuntimeException("bolus check ${r.code}")
+                JSONObject(body)
+            }
+        }
+
+    /** Tells the server's backstop the app has this bolus in hand (armed / ack / wait / done / cancelled). */
+    suspend fun bolusState(plan: String, bolusAt: Long?, state: String) {
+        call(post("/bolus-state", JSONObject().put("plan", plan).put("state", state).put("bolus_at", bolusAt?.let(::stamp))))
+    }
+
+    /** A re-plan made ahead in case it is needed: the server keeps it as a draft until [adoptPlan]. */
+    suspend fun draftPlan(text: String, session: String?, eatInMin: Int?): String {
+        val j = JSONObject().put("text", text).put("tz", java.util.TimeZone.getDefault().id).put("draft", true)
+        if (session != null) j.put("session", session)
+        if (eatInMin != null) j.put("eat_in_min", eatInMin)
+        return call(post("/plan", j)).getString("job")
+    }
+
+    /** Dexcom G7 and pump site life for the Plan page's two slim lines (meal-sync care_lines.py). */
+    suspend fun care(): JSONObject = call(req("/care").build())
+
+    suspend fun adoptPlan(job: String) {
+        call(post("/plan/$job/adopt", JSONObject()))
     }
 
     companion object {

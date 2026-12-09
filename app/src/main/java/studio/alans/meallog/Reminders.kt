@@ -182,6 +182,34 @@ object Reminders {
     }
 
     /**
+     * He opened the plan from the bolus alarm (9 Dec 2026: before, only Done shut it up). The ringing stops, the
+     * reminder stays open, and the next ring is the usual nag time from now (an alarm clock, so it survives a
+     * reboot): if CamAPS still shows no bolus by then, it rings again.
+     */
+    fun silence(c: Context, id: Int) {
+        val r = all(c).firstOrNull { it.id == id && it.open } ?: return
+        AlertOverlay.hide(id)
+        nm(c).cancel(1000 + id)
+        if (r.at <= System.currentTimeMillis()) schedule(c, id, System.currentTimeMillis() + NAG_MIN * 60_000L)
+        timer(c)
+        if (r.bolus) BolusCheck.report(c, "ack")
+    }
+
+    /** Moves one reminder to [at] (the bolus check's "Bolus now" before the planned time). */
+    fun moveTo(c: Context, id: Int, at: Long) {
+        val r = update(c, id) { it.copy(at = at, rings = 0) } ?: return
+        AlertOverlay.hide(id); nm(c).cancel(1000 + id)
+        schedule(c, r.id, r.at)
+    }
+
+    /** Rings now with this verdict (the bolus check said bolus now, or he said he ate it all). */
+    fun ringNow(c: Context, id: Int, v: Verdict?) {
+        update(c, id) { it.copy(at = minOf(it.at, System.currentTimeMillis()), rings = 0) } ?: return
+        unschedule(c, id)
+        ring(c, id, null, v)
+    }
+
+    /**
      * He moved the meal (started cooking, realised he's eating later): these reminders move by [ms].
      * One already ringing stops and counts again from now, so nothing goes off while he cooks.
      */
@@ -235,7 +263,8 @@ object Reminders {
     fun restore(c: Context) {
         sweep(c)
         val now = System.currentTimeMillis()
-        open(c).forEach { if (it.at > now) schedule(c, it.id, it.at) else ring(c, it.id) }
+        open(c).forEach { if (it.at > now) schedule(c, it.id, it.at) else runCatching { ring(c, it.id, null, BolusCheck.cached(c)) } }
+        runCatching { BolusCheck.restore(c) }
     }
 
     private fun schedule(c: Context, id: Int, at: Long) {
@@ -316,7 +345,7 @@ object Reminders {
 
     fun title(r: Reminder) = if (r.bolus) "Bolus" + (r.text.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") else r.text
 
-    fun ring(c: Context, id: Int, g: Glucose? = null) {
+    fun ring(c: Context, id: Int, g: Glucose? = null, v: Verdict? = null) {
         val r = all(c).firstOrNull { it.id == id } ?: return
         if (!r.open) return
         val now = System.currentTimeMillis()
@@ -332,6 +361,25 @@ object Reminders {
         }
         if (r.bolus && Prefs(c).lastBolusAt >= r.setAt - 60_000L) {   // bolused already (broadcast came while asleep)
             close(c, id, Reminder.DONE, "bolus seen ${Api.hhmm(Prefs(c).lastBolusAt)}")
+            BolusCheck.clear(c, "done")
+            return
+        }
+        // The live bolus check (approved by Alan 9 Dec 2026) says hold off: one quiet note and a recheck, no ringing.
+        if (r.bolus && v != null && (v.verdict == "wait" || v.verdict == "treat") && now - r.at < STALE_MS) {
+            val back = now + (v.recheckMin ?: 10) * 60_000L
+            if (v.verdict == "wait") BolusCheck.bumpWait(c)
+            nm(c).notify(1000 + id, NotificationCompat.Builder(c, CH_QUIET)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentIntent(openUrl(c, BolusCheck.planUrl(id), id))
+                .setContentTitle(v.title)
+                .setContentText("${v.line} Checks again at ${Api.hhmm(back)}.")
+                .apply { v.actionUrl?.let { addAction(0, v.actionLabel ?: "Open", openUrl(c, it, id)) } }
+                .addAction(0, "Done", pi(c, ACTION_DONE, id))
+                .setSilent(true).setOnlyAlertOnce(true).setOngoing(true)
+                .build())
+            AlertOverlay.hide(id)
+            schedule(c, id, back)
+            BolusCheck.report(c, "wait")
             return
         }
         if (now - r.at > STALE_MS) { sweep(c); return }
@@ -353,7 +401,8 @@ object Reminders {
         // Those ring, nag and pop up over other apps. Everything else (log your food, plan steps,
         // plain timers) is one silent notification that stays until answered or goes stale.
         val urgent = r.bolus || chk != null
-        val tap = if (r.meal != 0L) PendingIntent.getActivity(c, 3000 + id,
+        val tap = if (r.bolus) openUrl(c, BolusCheck.planUrl(id), id)
+            else if (r.meal != 0L) PendingIntent.getActivity(c, 3000 + id,
                 SheetActivity.intent(c, r.meal, 0.0, r.mealCarbs).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             else r.actionUrl?.let { openUrl(c, it, id) } ?: open(c, "reminders")
@@ -373,29 +422,35 @@ object Reminders {
             update(c, id) { it.copy(rings = ringNo) }
             return
         }
+        // The bolus alarm: the verdict as its title and line, opening the plan; Run in CamAPS when it can run it.
+        val head = if (r.bolus && v != null) v.title else if (r.bolus) "Bolus now" + (r.text.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") else r.text
+        val line = if (r.bolus && v != null) v.line + " (as of ${Api.hhmm(v.asOf)})" else null
+        val bolusActs = if (!r.bolus) emptyList() else BolusCheck.alarmActions(c, id, v)
         val b = NotificationCompat.Builder(c, CH_BOLUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentIntent(tap)
             .apply { act?.let(::addAction) }
+            .apply { bolusActs.take(1).forEach { (label, url) -> addAction(0, label, openUrl(c, url, 7000 + id)) } }
             .addAction(0, "Done", pi(c, ACTION_DONE, id))
             .addAction(0, "5 more min", pi(c, ACTION_SNOOZE, id))
-            .addAction(0, "Skip", pi(c, ACTION_SKIP, id))
+            .apply { if (bolusActs.isEmpty()) addAction(0, "Skip", pi(c, ACTION_SKIP, id)) }   // Android shows 3 at most
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setFullScreenIntent(tap, true)
             .setOngoing(true)
             .setWhen(r.at).setShowWhen(true).setUsesChronometer(true)   // counts up: how late it is
-            .setContentTitle(if (r.bolus) "Bolus now" + (r.text.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") else r.text)
-            .setContentText(
+            .setContentTitle(head)
+            .setContentText((line?.let { "$it " } ?: "") +
                 (if (r.bolus) "No bolus seen since ${Api.hhmm(r.setAt)}. " else "Due ${Api.hhmm(r.at)}. ") +
                     (if (chk != null) (g?.let { "Glucose ${it.say()}. " } ?: "Couldn't read glucose. ") else "") +
                     if (ringNo < NAG_MAX) "Rings again in $NAG_MIN min until you tap Done." else "Last ring.")
         val n = b.build()
         n.flags = n.flags or Notification.FLAG_INSISTENT
         nm.notify(1000 + id, n)
-        AlertOverlay.show(c, id, if (r.bolus) "Bolus now" + (r.text.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") else r.text,
-            (if (r.bolus) "No bolus seen since ${Api.hhmm(r.setAt)}." else "Due ${Api.hhmm(r.at)}.") +
-                (if (chk != null) g?.let { " Glucose ${it.say()}." } ?: " Couldn't read glucose." else ""))
+        AlertOverlay.show(c, id, head,
+            (line ?: if (r.bolus) "No bolus seen since ${Api.hhmm(r.setAt)}." else "Due ${Api.hhmm(r.at)}.") +
+                (if (chk != null) g?.let { " Glucose ${it.say()}." } ?: " Couldn't read glucose." else ""),
+            open = if (r.bolus) BolusCheck.planUrl(id) else "meallog://reminders", actions = bolusActs)
         update(c, id) { it.copy(rings = ringNo) }
         schedule(c, id, now + NAG_MIN * 60_000L)   // the next nag (or the missed note)
     }
@@ -427,6 +482,27 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val id = i.getIntExtra("id", -1)
         val r = Reminders.all(c).firstOrNull { it.id == id }
+        if (i.action == Reminders.ACTION_RING && r != null && r.open && r.bolus) {
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val v = try {
+                        BolusCheck.refresh(c)
+                    } catch (e: Exception) {
+                        android.util.Log.w("MealLog", "bolus check at ring", e); runCatching { BolusCheck.local(c) }.getOrNull()
+                    }
+                    try {
+                        Reminders.ring(c, id, null, v)
+                    } catch (e: Exception) {   // never lose the alarm: the plain "Bolus" ring
+                        android.util.Log.w("MealLog", "verdict ring failed, plain ring", e)
+                        Reminders.ring(c, id)
+                    }
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
         if (i.action != Reminders.ACTION_RING || r == null || (r.check == null && r.closeIf.isBlank()) || !r.open)
             return Reminders.handle(c, i.action, id)
         // A glucose condition: read live glucose first (up to ~20 s); if it can't be read, ring anyway.

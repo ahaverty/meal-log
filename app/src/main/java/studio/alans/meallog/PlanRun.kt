@@ -57,17 +57,19 @@ object PlanRun {
                      val reply: Boolean, val prevMadeAt: Long, val session: String?, val eatIn: Int?,
                      val job: String? = null, val stages: List<String> = emptyList(), val error: String? = null,
                      /** "under10": can I have this and stay under 10? course: a course in restaurant mode. */
-                     val mode: String? = null, val course: Boolean = false) {
+                     val mode: String? = null, val course: Boolean = false,
+                     /** A re-plan the bolus check asked for ahead (a server draft): adopted once it is shown. */
+                     val draft: Boolean = false) {
         val busy get() = error == null
         fun json(): JSONObject = JSONObject().put("asking", asking).put("asked", asked).put("text", text)
             .put("started_at", startedAt).put("photo", photo).put("reply", reply).put("prev_made_at", prevMadeAt)
-            .put("session", session).put("eat_in", eatIn ?: -1).put("job", job).put("mode", mode).put("course", course)
+            .put("session", session).put("eat_in", eatIn ?: -1).put("job", job).put("mode", mode).put("course", course).put("draft", draft)
         companion object {
             fun of(j: JSONObject) = State(j.optString("asking"), j.optString("asked"), j.optString("text"),
                 j.optLong("started_at"), j.optBoolean("photo"), j.optBoolean("reply"), j.optLong("prev_made_at"),
                 j.optString("session").takeIf { it.isNotBlank() && it != "null" },
                 j.optInt("eat_in", -1).takeIf { it >= 0 }, j.optString("job").takeIf { it.isNotBlank() && it != "null" },
-                mode = j.optString("mode").takeIf { it == "under10" }, course = j.optBoolean("course"))
+                mode = j.optString("mode").takeIf { it == "under10" }, course = j.optBoolean("course"), draft = j.optBoolean("draft"))
         }
     }
 
@@ -92,6 +94,20 @@ object PlanRun {
         state.value = s
         save(app, s)
         go(app, s, jpeg)
+    }
+
+    /**
+     * A re-plan made ahead by the bolus check ("I only ate about half", the late bolus): its server job is picked up
+     * like a run in progress, so a ready one shows at once and one still working shows the usual bubble.
+     */
+    fun adopt(c: Context, job: String, text: String, previous: Plan) {
+        val app = c.applicationContext
+        running?.cancel()
+        val s = State(text, previous.asked + "\n" + text, text, System.currentTimeMillis(), false, true, previous.madeAt,
+            previous.session, null, job = job, draft = true)
+        state.value = s
+        save(app, s)
+        go(app, s, null)
     }
 
     /** App opened: a run Android killed (job id saved) carries on where it was. */
@@ -145,6 +161,7 @@ object PlanRun {
                     state.value = s; save(app, s)
                 }
                 val pl = poll(api, s) { st -> s = s.copy(stages = st); state.value = s; PlanService.update(app, s) }
+                if (s.draft) runCatching { api.adoptPlan(s.job!!) }.onFailure { Log.w(TAG, "adopt", it) }   // its note and log line
                 apply(app, pl, s)
                 state.value = null
                 clear(app)

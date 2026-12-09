@@ -49,7 +49,9 @@ data class CamapsView(val glucose: String?, val mealType: String?, val steps: Li
                       /** Tappable questions (0-3); low confidence always has some. */
                       val asks: List<Ask> = emptyList(),
                       /** "photo" or "weight of the rice" when that would settle it. */
-                      val need: String? = null) {
+                      val need: String? = null,
+                      /** The code's tap-glucose decision (camaps.glucose_tap.tap), null when unknown. */
+                      val tap: Boolean? = null) {
     val rough: Boolean get() = confidence == "low"
 }
 
@@ -74,7 +76,8 @@ object Camaps {
                 // The planner writes Irish clock times; abroad they move to phone time (3 Dec 2026, Riga).
                 (pl.shiftMs + Api.awayMs(pl.madeAt)).let { sh -> if (sh == 0L) steps else steps.map { moved(it, sh) } },
                 Api.localClocks(j.s("question"), pl.madeAt),
-                j.s("confidence"), range(j), asks(j), j.s("need"))
+                j.s("confidence"), range(j), asks(j), j.s("need"),
+                j.optJSONObject("glucose_tap")?.takeIf { it.has("tap") && !it.isNull("tap") }?.optBoolean("tap"))
         }
         return fallback(pl)
     }

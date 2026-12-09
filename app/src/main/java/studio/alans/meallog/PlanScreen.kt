@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -162,6 +163,20 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         if (uri != null) photo = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
     }
     LaunchedEffect(start) { if (start?.camera == true) { plan = null; camera.launch(shot.first) } }
+    // From the bolus alarm: Run in CamAPS straight away, or his "Did you eat it all?" answer
+    LaunchedEffect(start) {
+        val pl = plan ?: return@LaunchedEffect
+        if (start?.run == true) {
+            val cal = java.util.Calendar.getInstance()
+            val key = pl.asked.lines().first() + "|" + (pl.session ?: "") + "|" + pl.madeAt
+            error = FxRunPlan.open(c, FxRunPlan.build(Camaps.view(pl), cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
+                cal.get(java.util.Calendar.MINUTE), key))
+        }
+        when (start?.ate) {
+            "all" -> BolusCheck.setAte(c, "all")
+            "half", "quarter" -> BolusCheck.adopt(c, start.ate)
+        }
+    }
 
     fun newMeal() {
         plan = null; p.planJson = ""; p.planSummary = ""; p.planCarbs = -1f
@@ -208,14 +223,25 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         Reminders.shift(c, Reminders.open(c).filter { it.setAt >= pl.madeAt - 5000 && it.meal == 0L }.map { it.id }, ms)
         val n = pl.copy(shiftMs = pl.shiftMs + ms)
         plan = n; p.planJson = n.json().toString()
+        Reminders.open(c).firstOrNull { it.bolus && it.setAt >= pl.madeAt - 5000 }?.let { runCatching { BolusCheck.arm(c, n, it.at) } }
+    }
+    /** "I've started eating": the bolus (and the later eat-relative steps) count from this bite, like +10/+20. */
+    fun started() {
+        val pl = plan ?: return
+        val now = System.currentTimeMillis()
+        val withAnchor = pl.copy(startedAt = now)
+        plan = withAnchor; p.planJson = withAnchor.json().toString()
+        shift(PlanTimeline.startedShift(now, pl.eatAt))
     }
     fun notEating() {
         val pl = plan ?: return
         Reminders.open(c).filter { it.setAt >= pl.madeAt - 5000 && it.meal == 0L }.forEach { Reminders.cancel(c, it.id) }
+        BolusCheck.clear(c, "cancelled")
         newMeal()
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        CareLinesBar()   // Dexcom G7 and pump site life, two slim lines (9 Dec 2026)
         val pl = plan
         EatingOutBanner { go(Page.Out) }
         if (pl == null && !busy) AfterLowCard { go(Page.Hypo) }
@@ -233,6 +259,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                 scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
             })
             else PlanResult(pl, onShift = ::shift, onNotEating = ::notEating, onAnswer = { send(it) },
+                onStarted = ::started, focusBolus = start?.bolus != null,
                 onPhoto = { camera.launch(shot.first) },
                 onWeight = { what ->
                     val t = "${what.replaceFirstChar { it.uppercase() }}: "
@@ -568,8 +595,9 @@ internal fun armPlan(c: android.content.Context, pl: Plan) {
     val what = listOfNotNull(pl.summary.takeIf { it.isNotBlank() }, pl.carbs?.let { "${it.toInt()} g" }).joinToString(", ")
     val b = pl.bolusInMin
     if (b != null) {
-        if (b > 0) Reminders.add(c, b, what, bolus = true)
-        else Reminders.add(c, 10, "$what (did you bolus?)", bolus = true)
+        val r = if (b > 0) Reminders.add(c, b, what, bolus = true)
+            else Reminders.add(c, 10, "$what (did you bolus?)", bolus = true)
+        runCatching { BolusCheck.arm(c, pl, r.at) }   // the live check's background looks, ahead of the ring
     }
     pl.steps.forEach { Reminders.add(c, it.inMin, it.text, bolus = false, cond = it.cond ?: GlucoseCheck.parse(it.text),
         key = it.key, closeIf = it.closeIf, action = it.action?.toString().orEmpty()) }
@@ -652,9 +680,11 @@ private fun Questions(cv: CamapsView, onAnswer: (String) -> Unit, onPhoto: () ->
  * other steps as quiet rows and Open CamAPS inside it. Questions sit right under it in a plain
  * outlined card. Reminders and the breakdown are behind Details further down ([PlanDetails]).
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Unit, onAnswer: (String) -> Unit = {},
-                       onPhoto: () -> Unit = {}, onWeight: (String) -> Unit = {}) {
+                       onPhoto: () -> Unit = {}, onWeight: (String) -> Unit = {}, onStarted: () -> Unit = {},
+                       focusBolus: Boolean = false) {
     val c = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val cv = remember(pl) { Camaps.view(pl) }
@@ -688,16 +718,31 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     Surface(shape = RoundedCornerShape(24.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Column(Modifier.padding(bottom = 16.dp)) {
+            // the timeline and the next step, live (Alan, 9 Dec 2026: he kept opening the page to see how long)
+            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(pl) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) } }
+            Reminders.version.collectAsState().value
+            val m = cardModel(c, pl, cv, now, lastBolus.first.takeIf { delivered })
+            val scope = rememberCoroutineScope()
+            TimelineBlock(m, onStarted = onStarted, onFinished = { scope.launch { BolusCheck.finished(c) } })
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.onPrimaryContainer.copy(alpha = 0.14f))
             MealTime(pl, onShift, onNotEating)
+            val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            LaunchedEffect(focusBolus) { if (focusBolus) { kotlinx.coroutines.delay(400); bring.bringIntoView() } }
             cv.steps.forEachIndexed { i, st ->
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.onPrimaryContainer.copy(alpha = 0.14f))
-                if (i == 0 && st.kind == CamapsStep.Kind.Bolus) BolusHero(st, eat) else StepRow(st, eat)
+                if (st.kind == CamapsStep.Kind.Bolus) {
+                    Column(Modifier.bringIntoViewRequester(bring)) {
+                        if (i == 0) BolusHero(st, eat) else StepRow(st.copy(sub = null), eat)
+                        BolusChips(m) { ate -> if (ate == "all") BolusCheck.setAte(c, "all") else BolusCheck.adopt(c, ate) }
+                    }
+                } else StepRow(st, eat)
             }
             val planKey = pl.asked.lines().first() + "|" + (pl.session ?: "") + "|" + pl.madeAt
             fun nowMin(): Int { val cal = java.util.Calendar.getInstance(); return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE) }
             val fx = remember(pl, cv) { FxRunPlan.build(cv, nowMin(), planKey) }
             if (delivered) {
-                Text("Bolus delivered at " + Api.hhmm(lastBolus.first) + ", " + "%.1f".format(lastBolus.second) + " U",
+                Text("Bolus delivered at " + Api.hhmm(lastBolus.first),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 Text("That is this plan done. Nothing more to run.", style = MaterialTheme.typography.bodySmall,
@@ -705,7 +750,9 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp))
             } else if (fx.hasSteps) {
                 // built again at the tap, so "Boost starts now" is judged by the time it is tapped
-                Button(onClick = { msg = FxRunPlan.open(c, FxRunPlan.build(cv, nowMin(), planKey)) },
+                // the live check said add glucose (rule 3): the run taps glucose in the calculator too
+                Button(onClick = { msg = FxRunPlan.open(c, FxRunPlan.build(cv, nowMin(), planKey).let { r ->
+                    if (BolusCheck.cached(c)?.tap == true && BolusCheck.forPlan(c, pl) != null) r.copy(correction = r.hasMeal) else r }) },
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp).height(56.dp)) {
                     Text(if (fx.onlyMeal) "Fill CamAPS bolus calculator" else if (fx.hasMeal) "Run in CamAPS, end at the bolus calculator" else "Run in CamAPS", style = MaterialTheme.typography.titleSmall)
                 }
@@ -841,10 +888,6 @@ private fun BolusHero(st: CamapsStep, eat: String) {
         Row(Modifier.padding(top = 2.dp)) {
             Text(st.value, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.alignByBaseline())
-            st.sub?.let {
-                Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alignByBaseline().padding(start = 12.dp))
-            }
         }
     }
 }
@@ -1024,7 +1067,13 @@ fun left(ms: Long): String {
 }
 
 /** How the Plan page was opened: a shortcut or link may bring text or ask for the camera. */
-data class PlanStart(val text: String?, val camera: Boolean)
+data class PlanStart(val text: String?, val camera: Boolean,
+                     /** Opened from this bolus reminder's alarm: scroll to the bolus step. */
+                     val bolus: Int? = null,
+                     /** "Run in CamAPS" on the alarm: start FX Watcher's run straight away. */
+                     val run: Boolean = false,
+                     /** "Did you eat it all?" answered on the alarm: all | half | quarter. */
+                     val ate: String? = null)
 
 /** Decodes a camera photo at most ~2000 px on the long side, upright. */
 internal fun decode(f: java.io.File): Bitmap? {

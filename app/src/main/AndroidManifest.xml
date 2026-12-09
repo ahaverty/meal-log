@@ -95,6 +95,11 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
 
+        <!-- The live bolus check's background looks before (and after) the bolus time. -->
+        <receiver
+            android:name=".BolusCheckReceiver"
+            android:exported="false" />
+
         <!-- Eat timer: its alarms, the server lookup and the note's buttons. -->
         <receiver
             android:name=".EatTimerReceiver"

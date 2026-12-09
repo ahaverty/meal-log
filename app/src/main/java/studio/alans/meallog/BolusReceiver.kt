@@ -31,6 +31,7 @@ class BolusReceiver : BroadcastReceiver() {
         p.lastBolusUnits = units.toFloat()
         p.lastBolusCarbs = (carbs ?: -1.0).toFloat()
         Reminders.bolusSeen(c, at)
+        runCatching { BolusCheck.clear(c, "done") }
         // A slow part entered before this bolus is the same meal: fold it in (no second ask).
         val extra = MealParts.takeBefore(c, at)
         // Pre-bolus (bolus now, eat in N min): the eat timer counts down to eating (9 Dec 2026).

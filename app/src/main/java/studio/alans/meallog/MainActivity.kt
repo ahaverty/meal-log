@@ -135,7 +135,13 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "Bolus reminder at ${Api.hhmm(r.at)}", Toast.LENGTH_SHORT).show()
                 Route(Page.Reminders)
             }
-            else -> Route(Page.Plan, PlanStart(u.getQueryParameter("text"), u.getQueryParameter("camera") == "1"))
+            else -> {
+                // From the bolus alarm: opening the plan silences it (not done; it rings again if still no bolus)
+                val bolus = u.getQueryParameter("bolus")?.toIntOrNull()
+                if (bolus != null) Reminders.silence(this, bolus)
+                Route(Page.Plan, PlanStart(u.getQueryParameter("text"), u.getQueryParameter("camera") == "1", bolus,
+                    u.getQueryParameter("run") == "1", u.getQueryParameter("ate")))
+            }
         }
     }
 }
