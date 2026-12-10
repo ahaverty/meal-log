@@ -133,12 +133,18 @@ object CareLines {
         return Line("sensor", "Sensor: grace, ${span(graceEnd - now)} left", (graceEnd - now).toFloat() / (graceEnd - start), Level.Bad)
     }
 
-    /** The site from its last change to the planner's due time. Past due: "change now"; a day past, the data is stale. */
-    fun site(start: Long, end: Long, now: Long): Line? {
+    /**
+     * The site from its last change to the planner's due time, "change" at the Health app's planned time [changeAt]
+     * when known (else the due time), and the next spot in the rotation ("next C4"). Past due: "change now"; a day
+     * past, the data is stale.
+     */
+    fun site(start: Long, end: Long, now: Long, changeAt: Long = 0L, next: String? = null): Line? {
         if (start <= 0 || end <= start || now < start || now - end > 24 * H) return null
-        if (now >= end) return Line("site", "Site: change now", 0f, Level.Bad)
+        val nextPart = next?.takeIf { it.isNotBlank() }?.let { ", next $it" } ?: ""
+        if (now >= end) return Line("site", "Site: change now$nextPart", 0f, Level.Bad)
         val left = end - now
-        return Line("site", "Site: ${span(left)} left, ${changeWhen(end, now)}", left.toFloat() / (end - start),
+        val at = changeAt.takeIf { it in (now + 1)..end } ?: end
+        return Line("site", "Site: ${span(left)} left, ${changeWhen(at, now)}$nextPart", left.toFloat() / (end - start),
             if (left <= SITE_SOON_H * H) Level.Soon else Level.Ok)
     }
 }

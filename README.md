@@ -99,7 +99,7 @@ Meal Log keeps no food data itself. It talks to a small HTTP server you run next
 | `GET /hypo/view` | the Treat a low page in one call: readings, forecast, markers, verdict, plus `glance` and `lows` (below) |
 | `GET /glance` | the shared glance status: `{label, key, level, trend, arrow, value, low_in_min, colour}` |
 | `GET /lows?hours=48` | the shared low tiers: `{episodes: [{tier, words, label, lowest, lowest_at, minutes_under, ongoing, colour}]}` |
-| `GET /care` | `{sensor: {start, end, grace_end, exact}, site: {start, end}}` for the two slim lines |
+| `GET /care` | `{sensor: {start, end, grace_end, exact}, site: {start, end, change_at?, next?}}` for the two slim lines (asked on open, on resume and every 5 min) |
 | `GET /out`, `POST /out/start {place?}`, `POST /out/course` (as `/plan`), `POST /out/drink`, `POST /out/leaving {walking, walk_min}`, `POST /out/close` | eating out |
 | `GET /experiments`, `GET /experiments/<id>` | the experiments list and one's before/after |
 

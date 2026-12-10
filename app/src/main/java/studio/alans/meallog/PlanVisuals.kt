@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -258,14 +259,20 @@ fun CareLinesBar() {
     val p = remember { Prefs(c) }
     var json by remember { mutableStateOf(p.p.getString("care_json", null)) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    var resumed by remember { mutableIntStateOf(0) }
+    // back to the app (10 Dec 2026: a site change made in the Health app showed only half an hour later): ask again
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(resumed) {   // on open, on every resume and every 5 min (the server caches the site 2 min)
         while (true) {
             now = System.currentTimeMillis()
-            if (now - p.p.getLong("care_at", 0) > 30 * 60_000L) {
-                runCatching { Api(c).care() }.getOrNull()?.let { j ->
-                    p.p.edit().putString("care_json", j.toString()).putLong("care_at", now).apply()
-                    json = j.toString()
-                }
+            runCatching { Api(c).care() }.getOrNull()?.let { j ->
+                p.p.edit().putString("care_json", j.toString()).putLong("care_at", now).apply()
+                json = j.toString()
             }
             kotlinx.coroutines.delay(5 * 60_000L)
         }
@@ -284,7 +291,8 @@ fun careLines(json: String?, now: Long): List<CareLines.Line> {
     val s = j.optJSONObject("sensor"); val site = j.optJSONObject("site")
     return listOfNotNull(
         s?.let { CareLines.sensor(t(it, "start"), t(it, "end"), t(it, "grace_end"), now) },
-        site?.let { CareLines.site(t(it, "start"), t(it, "end"), now) },
+        site?.let { CareLines.site(t(it, "start"), t(it, "end"), now, t(it, "change_at"),
+            it.optString("next").takeIf { n -> n.isNotBlank() && n != "null" }) },
     )
 }
 

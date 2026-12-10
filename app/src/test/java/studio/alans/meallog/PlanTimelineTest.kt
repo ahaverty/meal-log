@@ -103,6 +103,22 @@ class CareLinesTest {
         assertNull(CareLines.site(start, end, end + 25 * h))               // older than its life: stale, hidden
     }
 
+    @Test fun siteWithPlannedChangeAndNextSpot() {   // 10 Dec 2026: "Site: 2d 23h left, change Sun, next C4"
+        val end = start + 72 * h
+        val now = start + h
+        val plannedAt = end - 2 * h
+        val l = CareLines.site(start, end, now, plannedAt, "C4")!!
+        assertEquals("Site: 2d 23h left, " + CareLines.changeWhen(plannedAt, now) + ", next C4", l.label)
+        // a planned time past the due time, or already gone: the due time
+        assertEquals(CareLines.site(start, end, now)!!.label + ", next C4", CareLines.site(start, end, now, end + h, "C4")!!.label)
+        assertEquals("Site: change now, next C4", CareLines.site(start, end, end + h, plannedAt, "C4")!!.label)
+        assertEquals(CareLines.site(start, end, now)!!.label, CareLines.site(start, end, now, 0L, null)!!.label)
+        // the /app/care answer
+        val json = """{"site":{"start":"2026-12-10 08:26","end":"2026-12-13 08:16","change_at":"2026-12-13 08:00","next":"C4"}}"""
+        val line = careLines(json, Api.parseStamp("2026-12-10 08:47")!!).single()
+        assertTrue(line.label, line.label.startsWith("Site: 2d 23h left, change Sun") && line.label.endsWith(", next C4"))
+    }
+
     @Test fun spans() {
         assertEquals("3d 4h", CareLines.span(76 * h))
         assertEquals("5h", CareLines.span(5 * h))

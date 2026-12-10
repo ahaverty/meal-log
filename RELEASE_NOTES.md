@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.23.0:** **The same words as your watch.** The Treat a low page and the glucose chip on the plan now say what your watch says ("Low in ~20 min", "Falling, may go low", "Steady"), from the last 15 minutes of readings, in the same colours. **Past lows have a name:** dip (amber), low (red) or significant low (deep red), on the Treat a low page (a new list of the last 48 hours), after a low, and in a plan's "Why?". **The sensor line** now ends when CamAPS says the sensor does, as the Health app shows, not a couple of hours later.
+**New in v0.23.1:** **The site line keeps up.** It takes your site change from the Health app the moment you tell it, not hours later from the pump upload, and it shows when the next change is planned and the next spot: "Site: 2d 23h left, change Sun, next C4". It refreshes whenever you come back to the app.
+
+**v0.23.0:** **The same words as your watch.** The Treat a low page and the glucose chip on the plan now say what your watch says ("Low in ~20 min", "Falling, may go low", "Steady"), from the last 15 minutes of readings, in the same colours. **Past lows have a name:** dip (amber), low (red) or significant low (deep red), on the Treat a low page (a new list of the last 48 hours), after a low, and in a plan's "Why?". **The sensor line** now ends when CamAPS says the sensor does, as the Health app shows, not a couple of hours later.
 
 **v0.22.1:** **Notifications tidy themselves up.** Each one goes away when it's done with (bolus seen, meal logged, plan opened or replaced) or when its time has passed: a plan step 45 min after its time, a glucose check once glucose no longer matches, a missed note after 2 h, plan ready after 1 h. A bolus alarm you haven't answered still keeps ringing.
 
