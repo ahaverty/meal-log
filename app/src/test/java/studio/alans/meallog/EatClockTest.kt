@@ -104,6 +104,29 @@ class EatClockTest {
         assertFalse(r.first.over15)
     }
 
+    /** 10 Dec 2026: pre-bolus from 5.0 flat allowed; 15 min after a plan's bolus, not eating yet = one quiet buzz. */
+    @Test fun aPlansPreBolusGetsOneQuietCheck() {
+        // porridge: bolus, eat at +10, check at +15. Glucose 5.6 at the bolus, 5.3 and falling at +15: buzz once
+        var t = EatClock.glucose(porridge(), 5.6, false, bolus + 1 * m).first
+        t = EatClock.tick(t, bolus + 10 * m).first
+        t = EatClock.glucose(t, 5.3, true, bolus + 15 * m).first
+        var r = EatClock.tick(t, bolus + 15 * m)
+        assertEquals(listOf(EatCue.CHECK), r.second); t = r.first
+        assertTrue(t.checked)
+        assertEquals(emptyList<EatCue>(), EatClock.tick(t, bolus + 20 * m).second)    // once only
+        assertEquals(t, EatTimer.of(t.json()))
+        // rising since the bolus (he is eating), or no fresh reading: no buzz
+        var u = EatClock.glucose(porridge(), 5.6, false, bolus + 1 * m).first
+        u = EatClock.glucose(u, 6.0, false, bolus + 15 * m).first
+        assertFalse(EatCue.CHECK in EatClock.tick(u, bolus + 15 * m).second)
+        assertFalse(EatCue.CHECK in EatClock.tick(porridge(), bolus + 15 * m).second)
+        // a 20 min pre-bolus: checked 5 min past eat time, not before
+        val long = EatClock.start(bolus, 20, "Toast", 30, "plan", 0, bolus)!!
+        assertEquals(bolus + 25 * m, EatClock.checkAt(long))
+        // a nudge's timer (not a plan) keeps its own late buzz and alert, no check
+        assertEquals(listOf(EatCue.EAT_NOW, EatCue.OVER15), EatClock.tick(nudged(), bolus + 26 * m).second)
+    }
+
     @Test fun glucoseRisingWellAfterEatTimeMeansHeAte() {
         var t = EatClock.glucose(nudged(), 6.0, false, bolus + 2 * m).first
         assertEquals(6.0, t.g0, 0.0)

@@ -90,7 +90,7 @@ object BolusRules {
             "No bolus seen 45 min on, so the first numbers are out of date.", replan = "late")
         if (at && mmol > 10.0) return Verdict(3, "bolus_add", "Bolus now, add glucose",
             "${g(mmol)}: tap glucose so the calculator adds a correction.", tap = true)
-        if (at && mmol < 5.5 && !rising) {
+        if (at && mmol < (if (trend == "falling") 5.5 else 5.0) && !rising) {   // 5.0 flat: a pre-bolus is fine (10 Dec 2026)
             return if (waits < 2) Verdict(4, "wait", "Wait 10 min", "${g(mmol)} and not rising yet: the food goes in first.", recheckMin = WAIT_MIN)
             else Verdict(4, "ask", "Did you eat it all?", "Still ${g(mmol)} and not rising after ${WAIT_MIN * waits} min.",
                 options = listOf("All", "About half", "Less"))

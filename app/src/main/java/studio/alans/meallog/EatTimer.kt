@@ -29,7 +29,9 @@ import org.json.JSONObject
  * - 5 min late: one buzz. 15 min late: one alert with sound (a bolus with no food is a real low).
  * - a Meal Log plan's bolus (Alan, 10 Dec 2026: porridge eaten as planned, still told "not eaten, take fast
  *   carbs"): he follows his plans, so it counts as eaten at the plan's eat time. No late buzz, no alert;
- *   the silent note says so with Not eating it, and goes 15 min after eat time.
+ *   the silent note says so with Not eating it, and goes 15 min after eat time. One safety check (pre-bolus
+ *   from 5.0 allowed, 10 Dec 2026): 15 min after the bolus (5 min past eat time at the earliest), if a fresh
+ *   reading is not up since the bolus and is falling or below it, one quiet buzz: eat now or a few grams.
  * - ends on Eating now (Ate at HH:MM past eat time), Not eating it, food logged near eat time, a hypo treatment, glucose up 1.5+ since
  *   the bolus after eat time, or 60 min after the bolus. Everything clears itself. Never insulin units.
  * - one note per bolus (id 4200): the 15 min alert is that note turning loud, not a second note.
@@ -42,6 +44,8 @@ data class EatTimer(
     val gMmol: Double = 0.0, val gFalling: Boolean = false, val gAt: Long = 0,
     /** The first glucose read after the bolus (for "rising well, so he ate"). */
     val g0: Double = 0.0,
+    /** A plan's 15 min check has been made (planned timers only). */
+    val checked: Boolean = false,
 ) {
     /** From a Meal Log plan: counted as eaten at its eat time. */
     val planned: Boolean get() = source == "plan"
@@ -51,17 +55,18 @@ data class EatTimer(
     fun json(): JSONObject = JSONObject().put("bolus_at", bolusAt).put("eat_at", eatAt).put("meal", meal)
         .put("carbs", carbs).put("source", source).put("prep_min", prepMin).put("prep_done", prepDone)
         .put("eat_shown", eatShown).put("drop_done", dropDone).put("over5", over5).put("over15", over15)
-        .put("g_mmol", gMmol).put("g_falling", gFalling).put("g_at", gAt).put("g0", g0)
+        .put("g_mmol", gMmol).put("g_falling", gFalling).put("g_at", gAt).put("g0", g0).put("checked", checked)
 
     companion object {
         fun of(j: JSONObject) = EatTimer(j.getLong("bolus_at"), j.getLong("eat_at"), j.optString("meal", "Meal"),
             j.optInt("carbs"), j.optString("source"), j.optInt("prep_min"), j.optBoolean("prep_done"),
             j.optBoolean("eat_shown"), j.optBoolean("drop_done"), j.optBoolean("over5"), j.optBoolean("over15"),
-            j.optDouble("g_mmol", 0.0), j.optBoolean("g_falling"), j.optLong("g_at"), j.optDouble("g0", 0.0))
+            j.optDouble("g_mmol", 0.0), j.optBoolean("g_falling"), j.optLong("g_at"), j.optDouble("g0", 0.0),
+            j.optBoolean("checked"))
     }
 }
 
-enum class EatCue { PREP, EAT_NOW, DROP, OVER5, OVER15, EATEN, END }
+enum class EatCue { PREP, EAT_NOW, DROP, OVER5, OVER15, CHECK, EATEN, END }
 
 /** The timer's rules, no Android in here (EatClockTest). */
 object EatClock {
@@ -74,6 +79,16 @@ object EatClock {
     /** Up this much since the bolus, after eat time: he ate. */
     const val ATE_RISE = 1.5
     private const val G_FRESH_MS = 12 * MIN
+    /** A plan's pre-bolus: check this long after the bolus (and 5 min past eat time at the earliest). */
+    const val CHECK_AFTER_MS = 15 * MIN
+    /** Up this much since the bolus: food is going in, no check buzz. */
+    const val CHECK_RISE = 0.3
+
+    fun checkAt(t: EatTimer) = maxOf(t.bolusAt + CHECK_AFTER_MS, t.eatAt + 5 * MIN)
+
+    /** A plan's 15 min check: a fresh reading not up since the bolus and falling or under it. No reading: no buzz. */
+    fun notEatingYet(t: EatTimer, now: Long) = t.gAt > 0 && now - t.gAt <= G_FRESH_MS && t.g0 > 0 &&
+        t.gMmol - t.g0 < CHECK_RISE && (t.gFalling || t.gMmol < t.g0)
 
     /** A timer for a bolus [leadMin] before eating; none when he eats at the first bite (lead 0) or it's already eat time. */
     fun start(bolusAt: Long, leadMin: Int, meal: String, carbs: Int, source: String, prepMin: Int, now: Long): EatTimer? {
@@ -93,9 +108,13 @@ object EatClock {
     /** What the clock says now. A step a later one has overtaken (phone asleep) is passed silently. */
     fun tick(t: EatTimer, now: Long): Pair<EatTimer, List<EatCue>> {
         if (now >= t.endAt) return t to listOf(EatCue.END)
-        if (t.planned && now >= t.eatAt + PLAN_EATEN_MS) return t to listOf(EatCue.EATEN)
         var n = t
         val out = mutableListOf<EatCue>()
+        if (n.planned && !n.checked && now >= checkAt(n)) {
+            n = n.copy(checked = true)
+            if (notEatingYet(n, now)) out += EatCue.CHECK
+        }
+        if (n.planned && now >= n.eatAt + PLAN_EATEN_MS) return n to out + EatCue.EATEN
         if (!n.prepDone && n.prepMin > 0 && now >= n.prepAt) {
             n = n.copy(prepDone = true)
             if (now < n.eatAt) out += EatCue.PREP
@@ -137,6 +156,7 @@ object EatClock {
         if (!t.eatShown) c += t.eatAt
         if (!t.over5) c += t.eatAt + 5 * MIN
         if (!t.over15) c += t.eatAt + 15 * MIN
+        if (t.planned && !t.checked) c += checkAt(t)
         return c.filter { it > now }.minOrNull() ?: (now + MIN)
     }
 
@@ -270,6 +290,7 @@ object EatTimers {
                 runCatching { Api(c).eatCue("Eat now, glucose is dropping", "drop") }
             }
             EatCue.OVER5 -> buzz(c, "${t.meal}: time to eat", "5 min past ${Api.hhmm(t.eatAt)}. Bolused at ${Api.hhmm(t.bolusAt)}.")
+            EatCue.CHECK -> buzz(c, "${t.meal}: eat now", "Bolused at ${Api.hhmm(t.bolusAt)}, glucose %.1f and not rising yet. Eat now, or have a few grams to cover it.".format(t.gMmol))
             EatCue.OVER15, EatCue.EAT_NOW, EatCue.EATEN, EatCue.END -> Unit   // the note says it (15 min late: loudly)
         }
         post(c, t, alert = EatCue.OVER15 in cues)

@@ -19,9 +19,11 @@ class BolusRulesTest {
         d(4.2).let { assertEquals(5, it.rule); assertEquals("meallog://hypo", it.actionUrl); assertEquals(15, it.recheckMin) }
         d(7.0, min = -46.0).let { assertEquals(6, it.rule); assertEquals("late", it.replan) }
         d(11.0).let { assertEquals(3, it.rule); assertEquals(true, it.tap) }
-        d(5.2).let { assertEquals("wait", it.verdict); assertEquals(10, it.recheckMin) }
-        d(5.2, waits = 2).let { assertEquals("ask", it.verdict); assertEquals(listOf("All", "About half", "Less"), it.options) }
+        d(4.8).let { assertEquals("wait", it.verdict); assertEquals(10, it.recheckMin) }
+        d(4.8, waits = 2).let { assertEquals("ask", it.verdict); assertEquals(listOf("All", "About half", "Less"), it.options) }
         assertEquals(1, d(5.2, trend = "rising").rule)                          // rising: the food is in
+        assertEquals(1, d(5.2).rule)                                             // 5.0 to 5.5 flat: a pre-bolus is fine (10 Dec 2026)
+        assertEquals("wait", d(5.2, d15 = -0.4, trend = "falling").verdict)      // falling: under 5.5 still waits
         assertEquals("early", d(9.5, d15 = 3.5, trend = "rising", min = 20.0).verdict)
         assertEquals(1, d(9.5, d15 = 1.0, trend = "rising", min = 20.0).rule)    // not fast enough
         assertEquals("as_planned", d(7.0, min = 10.0).verdict)
@@ -32,7 +34,7 @@ class BolusRulesTest {
         assertEquals(5, d(4.0, min = -50.0).rule)                      // 5 before 6
         assertEquals(6, d(11.0, min = -50.0).rule)                     // 6 before 3
         assertEquals(3, d(11.0, d15 = 4.0, trend = "rising").rule)     // 3 before 2 (at time)
-        assertEquals(4, d(5.2, min = 0.0, bite = 30.0, recent = listOf(4.9, 5.0, 5.2)).rule)   // 4 before 2b
+        assertEquals(4, d(4.8, min = 0.0, bite = 30.0, recent = listOf(4.6, 4.7, 4.8)).rule)   // 4 before 2b
         d(9.5, d15 = 3.0, trend = "rising", min = 20.0, bite = 15.0, recent = listOf(8.0, 9.0, 9.5)).let {
             assertTrue(it.line.startsWith("9.5 and rising fast"))     // 2 before 2b
         }
@@ -55,16 +57,16 @@ class BolusRulesTest {
     }
 
     @Test fun prepareOnlyWhatIsNeeded() {
-        assertEquals(listOf("half", "quarter"), d(5.2).prepare)
+        assertEquals(listOf("half", "quarter"), d(4.8).prepare)
         assertEquals(listOf("late"), d(7.0, min = -31.0).prepare)
         assertTrue(d(7.0, min = -10.0).prepare.isEmpty())
         assertTrue(d(7.0, min = -50.0).prepare.isEmpty())   // late itself replans, nothing more ahead
     }
 
     @Test fun ateAllEndsTheWait() {
-        val v = BolusRules.afterAte(d(5.2, waits = 2), "all")
+        val v = BolusRules.afterAte(d(4.8, waits = 2), "all")
         assertEquals("as_planned", v.verdict); assertNull(v.recheckMin)
-        assertEquals("wait", BolusRules.afterAte(d(5.2), null).verdict)
+        assertEquals("wait", BolusRules.afterAte(d(4.8), null).verdict)
     }
 
     @Test fun checkTimes() {
@@ -80,12 +82,12 @@ class BolusRulesTest {
     @Test fun alarmButtons() {
         assertEquals("Run in CamAPS" to "meallog://plan?bolus=7&run=1", BolusCheck.actionsFor(7, d(7.0), true).first())
         assertEquals("Open plan" to "meallog://plan?bolus=7", BolusCheck.actionsFor(7, null, false).first())
-        assertEquals(listOf("All", "About half", "Less"), BolusCheck.actionsFor(7, d(5.2, waits = 2), true).map { it.first })
+        assertEquals(listOf("All", "About half", "Less"), BolusCheck.actionsFor(7, d(4.8, waits = 2), true).map { it.first })
         assertEquals("meallog://hypo", BolusCheck.actionsFor(7, d(4.0), true).first().second)
     }
 
     @Test fun verdictSurvivesPrefs() {
-        val v = d(5.2, waits = 2)
+        val v = d(4.8, waits = 2)
         val back = Verdict.of(v.json())
         assertEquals(v.verdict, back.verdict); assertEquals(v.options, back.options); assertEquals(v.asOf, back.asOf)
         assertEquals(v.mmol, back.mmol)
