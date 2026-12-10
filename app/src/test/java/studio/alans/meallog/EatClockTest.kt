@@ -71,8 +71,11 @@ class EatClockTest {
         assertNull(EatClock.glucose(t, 6.0, true, bolus + 11 * m).second)
     }
 
+    /** A breakfast nudge's bolus, no Meal Log plan: the late buzz and alert stay. */
+    private fun nudged() = EatClock.start(bolus, 10, "Porridge", 30, "breakfast", 3, bolus)!!
+
     @Test fun overdueOneBuzzAt5OneLoudAt15ThenNothing() {
-        var t = EatClock.tick(porridge(), bolus + 10 * m).first
+        var t = EatClock.tick(nudged(), bolus + 10 * m).first
         var r = EatClock.tick(t, bolus + 15 * m)
         assertEquals(listOf(EatCue.OVER5), r.second); t = r.first
         assertEquals(emptyList<EatCue>(), EatClock.tick(t, bolus + 20 * m).second)
@@ -83,7 +86,35 @@ class EatClockTest {
         assertEquals("Bolused at +0, not eaten", v.title)
         assertEquals("Eat or take fast carbs.", v.text)
         // phone asleep through 5 min late: only the loud one, not both
-        assertEquals(listOf(EatCue.EAT_NOW, EatCue.OVER15), EatClock.tick(porridge(), bolus + 26 * m).second)
+        assertEquals(listOf(EatCue.EAT_NOW, EatCue.OVER15), EatClock.tick(nudged(), bolus + 26 * m).second)
+    }
+
+    /** 10 Dec 2026: porridge planned, bolused 08:38, eat 08:47, eaten; 09:03 said "not eaten, take fast carbs". */
+    @Test fun aPlansBolusCountsAsEatenAtEatTimeQuietly() {
+        var t = EatClock.tick(porridge(), bolus + 10 * m).first
+        var r = EatClock.tick(t, bolus + 15 * m)
+        assertEquals(emptyList<EatCue>(), r.second); t = r.first   // no late buzz
+        val v = EatClock.view(t, bolus + 16 * m, ::hhmm)
+        assertEquals("Porridge: counted as eaten", v.title)
+        assertFalse(v.text.contains("fast carbs"))
+        assertFalse(v.countDown)
+        r = EatClock.tick(t, bolus + 25 * m)
+        assertEquals(listOf(EatCue.EATEN), r.second)                 // ends quietly, never OVER15
+        assertEquals(listOf(EatCue.EATEN), EatClock.tick(porridge(), bolus + 26 * m).second)   // phone asleep, app updated
+        assertFalse(r.first.over15)
+    }
+
+    @Test fun glucoseRisingWellAfterEatTimeMeansHeAte() {
+        var t = EatClock.glucose(nudged(), 6.0, false, bolus + 2 * m).first
+        assertEquals(6.0, t.g0, 0.0)
+        assertNull(EatClock.glucose(t, 7.0, false, bolus + 9 * m).second)   // before eat time: nothing
+        t = EatClock.glucose(t, 7.0, false, bolus + 12 * m).first
+        assertEquals(6.0, t.g0, 0.0)                                        // the first read stays the base
+        assertNull(EatClock.glucose(t, 7.2, false, bolus + 14 * m).second)  // up 1.2: not yet
+        assertEquals(EatCue.EATEN, EatClock.glucose(t, 7.6, false, bolus + 16 * m).second)
+        assertNull(EatClock.glucose(t, 7.6, true, bolus + 16 * m).second)   // falling: no
+        // survives the prefs round trip (app update)
+        assertEquals(t, EatTimer.of(t.json()))
     }
 
     @Test fun outOfHomeNoPrepCueOnThePhone() {

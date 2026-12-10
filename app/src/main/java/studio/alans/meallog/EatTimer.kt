@@ -27,8 +27,12 @@ import org.json.JSONObject
  * - eat time: the note quietly turns into "Eat now".
  * - before eating, glucose under 6.5 and falling: "Eat now" with one buzz, once.
  * - 5 min late: one buzz. 15 min late: one alert with sound (a bolus with no food is a real low).
- * - ends on Eating now, Not eating it, food logged near eat time, a hypo treatment, or 60 min after
- *   the bolus. Everything clears itself. Never insulin units.
+ * - a Meal Log plan's bolus (Alan, 10 Dec 2026: porridge eaten as planned, still told "not eaten, take fast
+ *   carbs"): he follows his plans, so it counts as eaten at the plan's eat time. No late buzz, no alert;
+ *   the silent note says so with Not eating it, and goes 15 min after eat time.
+ * - ends on Eating now (Ate at HH:MM past eat time), Not eating it, food logged near eat time, a hypo treatment, glucose up 1.5+ since
+ *   the bolus after eat time, or 60 min after the bolus. Everything clears itself. Never insulin units.
+ * - one note per bolus (id 4200): the 15 min alert is that note turning loud, not a second note.
  */
 data class EatTimer(
     val bolusAt: Long, val eatAt: Long, val meal: String, val carbs: Int, val source: String,
@@ -36,24 +40,28 @@ data class EatTimer(
     val dropDone: Boolean = false, val over5: Boolean = false, val over15: Boolean = false,
     /** The last glucose read (for "+5 min" and the drop check). */
     val gMmol: Double = 0.0, val gFalling: Boolean = false, val gAt: Long = 0,
+    /** The first glucose read after the bolus (for "rising well, so he ate"). */
+    val g0: Double = 0.0,
 ) {
+    /** From a Meal Log plan: counted as eaten at its eat time. */
+    val planned: Boolean get() = source == "plan"
     val prepAt: Long get() = if (prepMin > 0) eatAt - prepMin * EatClock.MIN else 0L
     val endAt: Long get() = bolusAt + EatClock.END_MS
 
     fun json(): JSONObject = JSONObject().put("bolus_at", bolusAt).put("eat_at", eatAt).put("meal", meal)
         .put("carbs", carbs).put("source", source).put("prep_min", prepMin).put("prep_done", prepDone)
         .put("eat_shown", eatShown).put("drop_done", dropDone).put("over5", over5).put("over15", over15)
-        .put("g_mmol", gMmol).put("g_falling", gFalling).put("g_at", gAt)
+        .put("g_mmol", gMmol).put("g_falling", gFalling).put("g_at", gAt).put("g0", g0)
 
     companion object {
         fun of(j: JSONObject) = EatTimer(j.getLong("bolus_at"), j.getLong("eat_at"), j.optString("meal", "Meal"),
             j.optInt("carbs"), j.optString("source"), j.optInt("prep_min"), j.optBoolean("prep_done"),
             j.optBoolean("eat_shown"), j.optBoolean("drop_done"), j.optBoolean("over5"), j.optBoolean("over15"),
-            j.optDouble("g_mmol", 0.0), j.optBoolean("g_falling"), j.optLong("g_at"))
+            j.optDouble("g_mmol", 0.0), j.optBoolean("g_falling"), j.optLong("g_at"), j.optDouble("g0", 0.0))
     }
 }
 
-enum class EatCue { PREP, EAT_NOW, DROP, OVER5, OVER15, END }
+enum class EatCue { PREP, EAT_NOW, DROP, OVER5, OVER15, EATEN, END }
 
 /** The timer's rules, no Android in here (EatClockTest). */
 object EatClock {
@@ -61,6 +69,10 @@ object EatClock {
     const val END_MS = 60 * MIN
     const val LOW = 6.5
     const val POLL_MS = 5 * MIN
+    /** A plan's bolus: the note goes this long after eat time (counted as eaten). */
+    const val PLAN_EATEN_MS = 15 * MIN
+    /** Up this much since the bolus, after eat time: he ate. */
+    const val ATE_RISE = 1.5
     private const val G_FRESH_MS = 12 * MIN
 
     /** A timer for a bolus [leadMin] before eating; none when he eats at the first bite (lead 0) or it's already eat time. */
@@ -81,6 +93,7 @@ object EatClock {
     /** What the clock says now. A step a later one has overtaken (phone asleep) is passed silently. */
     fun tick(t: EatTimer, now: Long): Pair<EatTimer, List<EatCue>> {
         if (now >= t.endAt) return t to listOf(EatCue.END)
+        if (t.planned && now >= t.eatAt + PLAN_EATEN_MS) return t to listOf(EatCue.EATEN)
         var n = t
         val out = mutableListOf<EatCue>()
         if (!n.prepDone && n.prepMin > 0 && now >= n.prepAt) {
@@ -90,15 +103,19 @@ object EatClock {
         if (!n.eatShown && now >= n.eatAt) { n = n.copy(eatShown = true); out += EatCue.EAT_NOW }
         if (!n.over5 && now >= n.eatAt + 5 * MIN) {
             n = n.copy(over5 = true)
-            if (now < n.eatAt + 15 * MIN) out += EatCue.OVER5
+            if (now < n.eatAt + 15 * MIN && !n.planned) out += EatCue.OVER5
         }
         if (!n.over15 && now >= n.eatAt + 15 * MIN) { n = n.copy(over15 = true); out += EatCue.OVER15 }
         return n to out
     }
 
-    /** Live glucose. Before eat time, under 6.5 and falling: eat now (once); the late alerts count from now. */
+    /**
+     * Live glucose. Before eat time, under 6.5 and falling: eat now (once); the late alerts count from now.
+     * After eat time, up [ATE_RISE]+ on the first read and not falling: he ate, the timer ends quietly.
+     */
     fun glucose(t: EatTimer, mmol: Double, falling: Boolean, now: Long): Pair<EatTimer, EatCue?> {
-        val n = t.copy(gMmol = mmol, gFalling = falling, gAt = now)
+        val n = t.copy(gMmol = mmol, gFalling = falling, gAt = now, g0 = if (t.g0 > 0) t.g0 else mmol)
+        if (now >= n.eatAt && !falling && mmol - n.g0 >= ATE_RISE) return n to EatCue.EATEN
         if (n.dropDone || n.eatShown || now >= n.eatAt || !(mmol < LOW && falling)) return n to null
         return n.copy(dropDone = true, eatShown = true, prepDone = true, eatAt = now) to EatCue.DROP
     }
@@ -137,7 +154,9 @@ object EatClock {
         val plus = canExtend(t, now)
         val bol = "Bolused at ${hhmm(t.bolusAt)}"
         return when {
-            t.over15 -> View("$bol, not eaten", "Eat or take fast carbs.", t.eatAt, false, plus)
+            t.over15 && !t.planned -> View("$bol, not eaten", "Eat or take fast carbs.", t.eatAt, false, plus)
+            t.planned && now >= t.eatAt + 5 * MIN -> View("${t.meal}: counted as eaten",
+                "$bol, eat at ${hhmm(t.eatAt)}. Ate at another time or not eating it? Tap below.", t.eatAt, false, false)
             t.eatShown -> View("${t.meal}: eat now",
                 if (t.dropDone) "Glucose %.1f and falling. $bol.".format(t.gMmol) else "$bol.", t.eatAt, false, plus)
             else -> View("${t.meal}: eat at ${hhmm(t.eatAt)}",
@@ -237,6 +256,7 @@ object EatTimers {
         }
         EatClock.tick(t, now).let { (n, more) -> t = n; cues += more }
         if (EatCue.END in cues) return end(c, "60 min after the bolus")
+        if (EatCue.EATEN in cues) return end(c, if (t.planned && now >= t.eatAt + EatClock.PLAN_EATEN_MS) "plan eat time passed, counted as eaten" else "glucose rising, ate")
         save(c, t)
         for (cue in cues) when (cue) {
             EatCue.PREP -> {
@@ -250,10 +270,9 @@ object EatTimers {
                 runCatching { Api(c).eatCue("Eat now, glucose is dropping", "drop") }
             }
             EatCue.OVER5 -> buzz(c, "${t.meal}: time to eat", "5 min past ${Api.hhmm(t.eatAt)}. Bolused at ${Api.hhmm(t.bolusAt)}.")
-            EatCue.OVER15 -> loud(c, t)
-            EatCue.EAT_NOW, EatCue.END -> Unit   // the ongoing note says it, silently
+            EatCue.OVER15, EatCue.EAT_NOW, EatCue.EATEN, EatCue.END -> Unit   // the note says it (15 min late: loudly)
         }
-        post(c, t)
+        post(c, t, alert = EatCue.OVER15 in cues)
         schedule(c, EatClock.nextWake(t, now))
     }
 
@@ -294,9 +313,10 @@ object EatTimers {
         c.getSystemService(NotificationManager::class.java).apply { cancel(ID_ON); cancel(ID_BUZZ) }
     }
 
-    /** Boot or app update: carry on (or clear an old one). */
+    /** Boot or app update: carry on (or clear an old one). A buzz from before is not posted twice. */
     fun restore(c: Context) {
         val t = current(c) ?: return
+        c.getSystemService(NotificationManager::class.java).cancel(ID_BUZZ)
         if (System.currentTimeMillis() >= t.endAt) end(c, "expired") else schedule(c, System.currentTimeMillis() + 2000)
     }
 
@@ -316,21 +336,35 @@ object EatTimers {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    /** The one ongoing, silent note with the live countdown. */
-    private fun post(c: Context, t: EatTimer) {
+    /**
+     * The one ongoing note for this bolus: silent with the live countdown, then the time it was posted (a
+     * chronometer past eat time counted up, "15:37", and looked like a clock). 15 min late with no plan
+     * ([alert]): the same note turns loud once, never a second note.
+     */
+    private fun post(c: Context, t: EatTimer, alert: Boolean = false) {
         val nm = nm(c)
         val now = System.currentTimeMillis()
         val v = EatClock.view(t, now) { Api.hhmm(it) }
-        val b = NotificationCompat.Builder(c, CH_ON)
+        val late = t.over15 && !t.planned
+        if (alert) nm.apply { cancel(ID_BUZZ); cancel(ID_ON) }   // an update never sounds (only alert once)
+        val b = NotificationCompat.Builder(c, if (late) CH_LOUD else CH_ON)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(v.title).setContentText(v.text)
-            .setWhen(v.countTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(v.countDown)
-            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .setOngoing(true).setOnlyAlertOnce(!alert).setSilent(!late)
+            .setPriority(if (late) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_LOW)
+            .setCategory(if (late) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STOPWATCH)
             .setContentIntent(open(c, "plan"))
-            .setTimeoutAfter((t.endAt - now).coerceAtLeast(60_000L))
-            .addAction(0, "Eating now", pi(c, ACT_EATING, 2))
-        if (v.plus5) b.addAction(0, "+5 min", pi(c, ACT_PLUS5, 3))
+        if (v.countDown) b.setWhen(v.countTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+        else b.setWhen(now).setShowWhen(true)
+        b.setTimeoutAfter(((if (t.planned) t.eatAt + EatClock.PLAN_EATEN_MS else t.endAt) - now).coerceAtLeast(60_000L))
+        // past eat time he has often eaten already (Alan, 10 Dec 2026: "Eating now" was wrong 20 min on):
+        // one tap for the eat time, or the Log page for the bolus at another time (logging it ends the timer)
+        if (now >= t.eatAt) b.addAction(0, "Ate at ${Api.hhmm(t.eatAt)}", pi(c, ACT_EATING, 2))
+            .addAction(0, "Other time", open(c, "log"))
+        else {
+            b.addAction(0, "Eating now", pi(c, ACT_EATING, 2))
+            if (v.plus5) b.addAction(0, "+5 min", pi(c, ACT_PLUS5, 3))
+        }
         b.addAction(0, "Not eating it", pi(c, ACT_NOT_EATING, 4))
         nm.notify(ID_ON, b.build())
     }
@@ -342,18 +376,6 @@ object EatTimers {
             .setContentIntent(open(c, "plan")).setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setTimeoutAfter(15 * EatClock.MIN)
-            .build())
-    }
-
-    /** 15 min late: once, with sound. */
-    private fun loud(c: Context, t: EatTimer) {
-        nm(c).notify(ID_BUZZ, NotificationCompat.Builder(c, CH_LOUD)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Bolused at ${Api.hhmm(t.bolusAt)}, not eaten")
-            .setContentText("Eat now or take fast carbs.")
-            .setContentIntent(open(c, "plan")).setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setTimeoutAfter((t.endAt - System.currentTimeMillis()).coerceAtLeast(5 * EatClock.MIN))
             .build())
     }
 

@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.23.1:** **The site line keeps up.** It takes your site change from the Health app the moment you tell it, not hours later from the pump upload, and it shows when the next change is planned and the next spot: "Site: 2d 23h left, change Sun, next C4". It refreshes whenever you come back to the app.
+**New in v0.23.2:** **A planned meal counts as eaten.** After a bolus from your Meal Log plan, the eat timer trusts the plan: at eat time it quietly says "eat now", then "counted as eaten" with no buzz and no alarm, and goes 15 min after eat time. It also ends by itself once your glucose has gone up well since the bolus. Past eat time its buttons are "Ate at 08:47" (one tap), "Other time" (opens the Log page) and "Not eating it", not "Eating now". A bolus with no plan (a breakfast or dinner nudge) still gets the one alert 15 min late, but as the same note turning loud, never a second note. The note shows the time it was posted, not a timer counting up from eat time that looked like a clock.
+
+**v0.23.1:** **The site line keeps up.** It takes your site change from the Health app the moment you tell it, not hours later from the pump upload, and it shows when the next change is planned and the next spot: "Site: 2d 23h left, change Sun, next C4". It refreshes whenever you come back to the app.
 
 **v0.23.0:** **The same words as your watch.** The Treat a low page and the glucose chip on the plan now say what your watch says ("Low in ~20 min", "Falling, may go low", "Steady"), from the last 15 minutes of readings, in the same colours. **Past lows have a name:** dip (amber), low (red) or significant low (deep red), on the Treat a low page (a new list of the last 48 hours), after a low, and in a plan's "Why?". **The sensor line** now ends when CamAPS says the sensor does, as the Health app shows, not a couple of hours later.
 

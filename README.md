@@ -22,7 +22,10 @@ It's the moment you remember best, and one tap beats being asked an hour later.
   bolus before then the reminder cancels itself; if not, it rings like an alarm.
 - **Eat timer**: after a pre-bolus (the plan says bolus now, eat in N min) a silent countdown note:
   a buzz at prep time (reaches a watch), "eat now" at eat time or sooner if glucose is under 6.5 and
-  falling, a buzz 5 min late and one sound 15 min late. Eating now / +5 min / Not eating it. Optional
+  falling, a buzz 5 min late and one sound 15 min late (the same note turning loud). A Meal Log plan's bolus
+  counts as eaten at the plan's eat time: no late buzz or sound, the note says so and goes 15 min after.
+  Glucose up 1.5+ since the bolus after eat time ends it too. Eating now / +5 min / Not eating it; past
+  eat time Ate at HH:MM / Other time (Log page) / Not eating it. Optional
   server calls `GET /eat-timer?at=&meal=` (`{prep_min, meal, nudge}`) and `POST /eat-timer/cue {text, kind}`
   (`{home, spoke}`: out of home there is no prep cue).
 - **Plan a meal**: describe it or photograph the plate or menu, say when you're eating, and the
@@ -61,7 +64,7 @@ closed are taken away.
 | Logged for you / Logged from your plan | | 1 h |
 | Meal plan ready / didn't work | the app is opened | 1 h |
 | Planning (progress) | the plan is ready, fails or is cancelled | with the plan |
-| Eat timer notes | eating starts, a hypo treatment is logged, the timer ends | the end of the timer |
+| Eat timer notes | eating starts, a hypo treatment is logged, glucose up 1.5+ after eat time, the timer ends | the end of the timer (a plan's bolus: 15 min after eat time) |
 | Heading home | Not yet, or the night ends | 3 h |
 | Bolus backstop (phone note from the server) | the bolus is seen or the app reports it has it | 1 h (HA `timeout`) |
 | Meal question (phone note from the server) | answered, logged elsewhere or "Nothing to log" | 24 h |
