@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,12 +77,12 @@ internal fun roundPeak(x: Double): String = Math.round(x).toString()
 /** The one verdict line. Pure (tests). */
 internal fun coachHeadline(v: CoachView, rough: Boolean): String =
     if (!v.show) "Should stay under 10, likely about ${roundPeak(v.peak)}" + (if (rough) " (rough guess)" else "")
-    else "Likely about ${roundPeak(v.peak)}. ${in10(v.chance)} times under 10" + (if (rough) " (rough guess)" else "")
+    else "${in10(v.chance)} times under 10 as planned" + (if (rough) " (rough guess)" else "")
 
 /** The coach as one line, once decided or when there is nothing to choose. Pure (tests). */
 internal fun coachLine(v: CoachView, kept: Boolean, rough: Boolean): String = when {
     v.chosen != null -> "Using: ${v.committedLabel ?: "an option"}. " + (v.committedChance?.let { "${in10(it)} times under 10." } ?: "")
-    kept -> "Keeping it. Likely about ${roundPeak(v.peak)}."
+    kept -> "Keeping your plan. ${in10(v.chance)} times under 10."
     v.eatingOut && v.show -> coachHeadline(v, rough) + ". Enjoy it, the 3 h check follows."
     else -> coachHeadline(v, rough) + "."
 }
@@ -104,7 +103,7 @@ fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWal
     // No options (a course out, or nothing would help): nothing to choose, so no Keep my plan (10 Dec 2026).
     if (v.chosen != null || kept || !v.show || opts.isEmpty()) {
         val line = coachLine(v, kept, isRough)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
             if (v.chosen != null) TextButton(onClick = onUndo, enabled = !busy) { Text("Undo") }
             else if (kept && v.options.isNotEmpty()) TextButton(onClick = onChange) { Text("Change") }
@@ -117,24 +116,18 @@ fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWal
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
             Text(coachHeadline(v, isRough), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(end = 8.dp))
-            opts.firstOrNull()?.let { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null) }
-            if (open) {
+            if (open) {   // why first, then each option with how to do it inside its own card (UX review 10 Dec 2026)
                 if (v.why.isNotBlank()) Text(v.why, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, end = 8.dp))
-                Text("Likely peak ${roundPeak(v.lo)} to ${roundPeak(v.hi)} as planned.", style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
-                opts.drop(1).forEach { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null) }
-                opts.forEach { o ->
-                    Text("${o.label}: ${o.how}" + (if (o.risk) " Makes a low likelier later." else ""),
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp, end = 8.dp))
-                }
-            }
+                Text("As planned likely about ${roundPeak(v.peak)}, between ${roundPeak(v.lo)} and ${roundPeak(v.hi)}.",
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
+                opts.forEach { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null, how = true) }
+            } else opts.firstOrNull()?.let { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onKeep, enabled = !busy, modifier = Modifier.heightIn(min = 44.dp)) { Text("Keep my plan") }
+                TextButton(onClick = onKeep, enabled = !busy, modifier = Modifier.heightIn(min = 44.dp)) { Text("Keep my plan") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 44.dp)) {
-                    Text(if (open) "Less" else if (opts.size > 1) "Why? Other ways (${opts.size - 1})" else "Why?")
+                    Text(if (open) "Less" else if (opts.size > 1) "More ways (${opts.size - 1})" else "Details")
                 }
             }
         }
@@ -142,7 +135,7 @@ fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWal
 }
 
 @Composable
-private fun OptionRow(o: CoachOption, busy: Boolean, onUse: (String) -> Unit, onCantWalk: (() -> Unit)?) {
+private fun OptionRow(o: CoachOption, busy: Boolean, onUse: (String) -> Unit, onCantWalk: (() -> Unit)?, how: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(14.dp), color = cs.surface, border = BorderStroke(1.dp, cs.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
@@ -151,8 +144,9 @@ private fun OptionRow(o: CoachOption, busy: Boolean, onUse: (String) -> Unit, on
         Row(Modifier.heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(o.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text("${in10(o.chance)} times under 10, likely about ${roundPeak(o.peak)}", style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant)
+                Text("${in10(o.chance)} times under 10", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                if (how && o.how.isNotBlank()) Text(o.how + (if (o.risk) " Makes a low likelier later." else ""),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
             if (onCantWalk != null) IconButton(onClick = onCantWalk) {
                 Icon(Icons.Default.Close, "Can't walk now", Modifier.size(20.dp), tint = cs.onSurfaceVariant)

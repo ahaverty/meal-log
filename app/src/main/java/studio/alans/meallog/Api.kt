@@ -244,8 +244,8 @@ class Api(c: Context) {
         call(post("/coach/choice", JSONObject().put("session", session).put("choice", choice)))
 
     /** The plan with that option applied by the server in code: {text, extras, session}. */
-    suspend fun coachApply(session: String?, option: String): JSONObject =
-        call(post("/coach/apply", JSONObject().put("session", session).put("option", option)))
+    suspend fun coachApply(session: String?, option: String, shiftMin: Int = 0): JSONObject =
+        call(post("/coach/apply", JSONObject().put("session", session).put("option", option).put("shift_min", shiftMin)))
 
     /** Latest CGM reading (Nightscout via the server), for reminders that only matter if glucose agrees. */
     suspend fun glucose(): Glucose {

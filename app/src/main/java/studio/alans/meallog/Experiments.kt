@@ -146,7 +146,6 @@ fun ExperimentsScreen() {
     val c = LocalContext.current
     val api = remember { Api(c) }
     val scope = rememberCoroutineScope()
-    val cs = MaterialTheme.colorScheme
     var list by remember { mutableStateOf<List<Experiment>?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Int?>(null) }
@@ -167,6 +166,19 @@ fun ExperimentsScreen() {
             kotlinx.coroutines.delay(5 * 60_000L)
         }
     }
+    ExperimentsContent(list, err, open, detail) { x ->
+        open = if (open == x.id) null else x.id
+        if (open == x.id && x.id !in detail && !x.learningKind && x.learning == null) scope.launch {
+            runCatching { api.experiment(x.id) }.onSuccess { detail = detail + (x.id to it) }
+        }
+    }
+}
+
+/** The Experiments list itself, no fetching (screenshot tests render it with saved data). */
+@Composable
+internal fun ExperimentsContent(list: List<Experiment>?, err: String?, open: Int?, detail: Map<Int, JSONObject>,
+                                toggle: (Experiment) -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Change one thing, then see if it helped. Meals before and after are compared after 10 meals or 2 weeks.",
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -178,15 +190,10 @@ fun ExperimentsScreen() {
         xs?.forEach { x ->
             val l = x.learning
             if (l != null) {
-                LearningCard(x.name, l, open == x.id) { open = if (open == x.id) null else x.id }
+                LearningCard(x.name, l, open == x.id) { toggle(x) }
                 return@forEach
             }
-            Surface(onClick = {
-                open = if (open == x.id) null else x.id
-                if (open == x.id && x.id !in detail && !x.learningKind) scope.launch {
-                    runCatching { api.experiment(x.id) }.onSuccess { detail = detail + (x.id to it) }
-                }
-            }, shape = RoundedCornerShape(20.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(onClick = { toggle(x) }, shape = RoundedCornerShape(20.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(x.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -201,11 +208,11 @@ fun ExperimentsScreen() {
                     if (x.progress.isNotBlank()) Text(x.progress, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     if (x.context.isNotBlank()) Text(x.context, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     x.why.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }
-                    if (x.settingsTest) TestRuns(x)
+                    if (x.settingsTest) TestRuns(x, open == x.id)
                     if (x.learningKind && x.change.isNotBlank() && open != x.id) MoreLine("Show details")
                     if (open == x.id && x.settingsTest) {
-                        if (x.change.isNotBlank()) Text(x.change, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                        Text("A lean is a pattern to discuss with your diabetes team, not a change to make.",
+                        if (x.change.isNotBlank() && x.status != "queued") Text(x.change, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                        Text("A pattern here is something to raise with your diabetes team, not a change to make.",
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                     } else if (open == x.id) {
                         if (x.change.isNotBlank()) Text(x.change, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
@@ -237,10 +244,11 @@ fun ExperimentsScreen() {
 /** A settings test's runs: counted with their numbers (and the morning's note), in progress or waiting for pump
  *  data, then the last few that didn't count. A queued test shows its rules instead. */
 @Composable
-private fun TestRuns(x: Experiment) {
+private fun TestRuns(x: Experiment, open: Boolean) {
     val cs = MaterialTheme.colorScheme
     if (x.say.isNotBlank()) Text(x.say, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-    if (x.status == "queued" && x.rules.isNotBlank())
+    if (x.status == "queued" && x.rules.isNotBlank() && !open) MoreLine("Show the steps")
+    if (x.status == "queued" && x.rules.isNotBlank() && open)
         Text(x.rules, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
     x.runs.forEach { r ->
         Row(Modifier.padding(top = 10.dp)) {
@@ -293,7 +301,7 @@ private fun LearningCard(name: String, l: Learning, open: Boolean, toggle: () ->
                     Text("Learning", style = ty.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                 }
             }
-            Text(l.headline, style = ty.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+            Text(l.headline, style = ty.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Text(l.status, style = ty.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             if (!open) {
                 if (l.meals.isNotEmpty() || l.foods.isNotEmpty()) MoreLine("Recent meals and foods")
@@ -309,8 +317,9 @@ private fun LearningCard(name: String, l: Learning, open: Boolean, toggle: () ->
                             Text(m.day, style = ty.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
                         }
                         Text(m.timing, style = ty.bodySmall)
-                        Text(m.outcome, style = ty.bodySmall,
-                            color = if ((m.low ?: 9.0) < 4.0) cs.error else if (m.expectedMin != null) cs.tertiary else cs.onSurfaceVariant)
+                        // a word, not a colour: red read as an alarm (UX review 10 Dec 2026)
+                        Text(m.outcome + (if (m.expectedMin != null) " · late" else "") + (if ((m.low ?: 9.0) < 4.0) " · went low" else ""),
+                            style = ty.bodySmall, color = cs.onSurfaceVariant)
                     }
                 }
             }

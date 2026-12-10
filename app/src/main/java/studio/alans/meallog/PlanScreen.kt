@@ -242,7 +242,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         coachBusy = true
         scope.launch {
             try {
-                val j = api.coachApply(pl.session, option)
+                val j = api.coachApply(pl.session, option, (pl.shiftMs / 60_000L).toInt())   // keeps his Later move
                 val n = Plan.of(j, pl.asked, System.currentTimeMillis()).copy(coachKept = option == "original")
                 Reminders.open(c).filter { it.setAt >= pl.madeAt - 5000 && it.meal == 0L }.forEach { Reminders.cancel(c, it.id) }
                 armPlan(c, n)
