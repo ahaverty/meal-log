@@ -53,8 +53,6 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 val menu: JSONObject? = null,
                 /** He moved the meal (cooking took longer): every time in the plan moves by this much. */
                 val shiftMs: Long = 0,
-                /** "Can I have this and stay under 10?": {verdict, record, separates, smallest_change}. */
-                val under10: JSONObject? = null,
                 /** A course planned in restaurant mode: the night so far (session), with its checks. */
                 val eatingOut: JSONObject? = null,
                 /** This meal is a settings test run: extras.test_day {experiment_id, label, rules, counts, ...}. */
@@ -76,7 +74,7 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
         .put("made_at", madeAt).put("shift_ms", shiftMs).put("extras", JSONObject().put("eat_in_min", eatInMin).put("bolus_in_min", bolusInMin)
             .put("bolus_when", bolusWhen).put("carbs", carbs).put("slow_carbs", slowCarbs).put("summary", summary)
             .put("reminders", JSONArray().apply { steps.forEach { put(it.json()) } })
-            .put("camaps", camaps).put("menu", menu).put("under10", under10).put("test_day", testDay)
+            .put("camaps", camaps).put("menu", menu).put("test_day", testDay)
             .put("bolus_why", bolusWhy.ifBlank { null }).put("coach", coach))
         .put("eating_out", eatingOut).put("started_at", startedAt).put("coach_kept", coachKept)
 
@@ -92,7 +90,6 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 x.optString("summary"), madeAt, x.optJSONObject("camaps"),
                 x.optJSONObject("menu")?.takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 },
                 j.optLong("shift_ms", 0),
-                x.optJSONObject("under10")?.takeIf { it.length() > 0 },
                 j.optJSONObject("eating_out"),
                 x.optJSONObject("test_day")?.takeIf { it.length() > 0 },
                 x.optString("bolus_why").takeIf { it != "null" }.orEmpty().trim(),

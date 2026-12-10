@@ -65,21 +65,12 @@ class TlapTest {
         assertNull(Reminder(4, 0L, "x", false, 0L).actionUrl)
     }
 
-    @Test fun planKeepsUnder10AndEatingOut() {
-        val j = JSONObject("""{"text":"t","session":"s","extras":{"carbs":40,"under10":{"verdict":"likely","record":"2 of 3 under 10",
-            "separates":"chips in the bolus","smallest_change":null}},"eating_out":{"id":"ab","checks":[]}}""")
+    @Test fun planKeepsEatingOut() {
+        val j = JSONObject("""{"text":"t","session":"s","extras":{"carbs":40},"eating_out":{"id":"ab","checks":[]}}""")
         val pl = Plan.of(j, "chilli", 0L)
-        assertEquals("likely", pl.under10!!.optString("verdict"))
         assertEquals("ab", pl.eatingOut!!.optString("id"))
         val again = Plan.of(pl.json())
-        assertEquals("2 of 3 under 10", again.under10!!.optString("record"))
         assertEquals("ab", again.eatingOut!!.optString("id"))
-    }
-
-    @Test fun under10Words() {
-        assertEquals(true, under10Headline("likely").second)
-        assertEquals(false, under10Headline("unlikely").second)
-        assertNull(under10Headline(null).second)
     }
 
     @Test fun reboundGuide() {

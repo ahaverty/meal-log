@@ -35,8 +35,8 @@ It's the moment you remember best, and one tap beats being asked an hour later.
   more yet." Below it, your usual rebound after a low with today's line on top.
 - **Eating out**: plan each course as it lands, drinks count towards the night, a 3 h check, steps
   for leaving (walk home or a lift) and how the night went next morning.
-- **Can I have this and stay under 10?**: ask it on the Plan page; the answer comes from your own
-  similar meals, with the smallest change if the odds are poor.
+- **Stay under 10 coach**: every breakfast, lunch, dinner or snack plan of 15 g or more (not at night or
+  on a settings test meal) says how likely you are to stay under 10, with what would help if the odds are poor.
 - **Experiments**: the changes you're trying, with meals since and the verdict.
 - **Updates itself** from this repo's releases (quiet notification, or Settings > Check for update).
 
@@ -106,7 +106,6 @@ Meal Log keeps no food data itself. It talks to a small HTTP server you run next
 | `GET /out`, `POST /out/start {place?}`, `POST /out/course` (as `/plan`), `POST /out/drink`, `POST /out/leaving {walking, walk_min}`, `POST /out/close` | eating out |
 | `GET /experiments`, `GET /experiments/<id>` | the experiments list and one's before/after |
 
-`POST /plan` also takes `mode: "under10"`; the answer's `extras.under10` is `{verdict, record, separates, smallest_change}`.
 Reminders (`extras.reminders`, `checks`) may carry `id` (same id replaces), `if_glucose.not_trend`,
 `close_if: "rising"` and `action: {label, url}` (a button that opens that page).
 
