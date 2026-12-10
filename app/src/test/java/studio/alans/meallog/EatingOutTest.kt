@@ -28,4 +28,10 @@ class EatingOutTest {
         assertFalse(EatingOut.working(JSONObject().put("menu", JSONObject().put("state", "done"))))
         assertFalse(EatingOut.working(null))
     }
+
+    @Test fun nightWithNoResultIsNotShown() {
+        assertFalse(EatingOut.hasResult("Eating out at the flame Coolock: not enough CGM to say how it went. 1 course."))
+        assertFalse(EatingOut.hasResult(""))
+        assertTrue(EatingOut.hasResult("Eating out at Bar Italia: peak 11.2 at 22:10, in range 70%. 2 courses."))
+    }
 }

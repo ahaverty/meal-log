@@ -130,8 +130,12 @@ object EatingOut {
         val l = runCatching { JSONObject(p(c).getString(LAST, "") ?: "") }.getOrNull() ?: return null
         val closed = Api.parseStamp(l.optString("closed_at")) ?: return null
         if (now - closed > 24 * 3600_000L || p(c).getString(SEEN, "") == l.optString("id")) return null
-        return l.takeIf { it.optString("summary").isNotBlank() }
+        return l.takeIf { hasResult(it.optString("summary")) }
     }
+
+    /** A summary that says how it went, not "not enough CGM to say how it went". Pure (tests). */
+    internal fun hasResult(summary: String?): Boolean =
+        !summary.isNullOrBlank() && summary != "null" && !summary.contains("not enough CGM", ignoreCase = true)
 
     fun markSeen(c: Context, id: String) { p(c).edit().putString(SEEN, id).apply(); version.value++ }
 
@@ -163,7 +167,7 @@ object EatingOut {
 
 /** The Plan page's line while a night is on (or the morning after, with the summary). */
 @Composable
-fun EatingOutBanner(slim: Boolean = false, onOpen: () -> Unit) {
+fun EatingOutBanner(slim: Boolean = false, summary: Boolean = true, onOpen: () -> Unit) {
     val c = LocalContext.current
     EatingOut.version.collectAsState().value
     val cs = MaterialTheme.colorScheme
@@ -205,6 +209,18 @@ fun EatingOutBanner(slim: Boolean = false, onOpen: () -> Unit) {
         }
         return
     }
+    if (summary) NightOutSummary()
+}
+
+/**
+ * How the last night out went, once, until he closes it. With a plan up it sits under the plan (UX review 10 Dec 2026:
+ * it pushed the CamAPS card below the fold), and a night with no result ("not enough CGM") doesn't show at all.
+ */
+@Composable
+fun NightOutSummary() {
+    val c = LocalContext.current
+    EatingOut.version.collectAsState().value
+    val cs = MaterialTheme.colorScheme
     val last = EatingOut.unseenSummary(c) ?: return
     Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {

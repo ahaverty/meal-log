@@ -272,7 +272,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         CareLinesBar()   // Dexcom G7 and pump site life, two slim lines (9 Dec 2026)
         val pl = plan
-        EatingOutBanner(slim = pl != null) { go(Page.Out) }
+        EatingOutBanner(slim = pl != null, summary = pl == null) { go(Page.Out) }
         TestDayBanner(pl, busy, onStart = { send(it) }, go = go)   // test days by state (10 Dec 2026)
         if (pl == null && !busy) AfterLowCard { go(Page.Hypo) }
         if (pl == null) {
@@ -389,6 +389,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         }
         if (pl != null) {
             PlanDetails(pl)
+            NightOutSummary()   // under the plan, so the CamAPS card stays above the fold
             // On a night out the next thing is the next course, planned from the night's page (restaurant mode).
             val nightOut = courseNumber(pl) != null && EatingOut.active(c)
             OutlinedButton(onClick = { if (nightOut) go(Page.Out) else newMeal() },
@@ -779,10 +780,11 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.onPrimaryContainer.copy(alpha = 0.14f))
                 if (st.kind == CamapsStep.Kind.Bolus) {
                     Column(Modifier.bringIntoViewRequester(bring)) {
-                        if (i == 0) BolusHero(st, eat, showTime = m.bolusAt == null) else StepRow(st.copy(sub = null), eat)
+                        val t = stepTitle(st, i, cv.steps.size)
+                        if (i == 0) BolusHero(st.copy(label = t), eat, showTime = m.bolusAt == null) else StepRow(st.copy(label = t, sub = null), eat)
                         BolusChips(m) { ate -> if (ate == "all") BolusCheck.setAte(c, "all") else BolusCheck.adopt(c, ate) }
                     }
-                } else StepRow(st, eat)
+                } else StepRow(st.copy(label = stepTitle(st, i, cv.steps.size)), eat)
             }
             val planKey = pl.asked.lines().first() + "|" + (pl.session ?: "") + "|" + pl.madeAt
             fun nowMin(): Int { val cal = java.util.Calendar.getInstance(); return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE) }
@@ -920,7 +922,7 @@ private fun PlannedAt(pl: Plan) {
 
 /** The bolus, the one number that matters most: grams big, when in words beside it. */
 @Composable
-private fun BolusHero(st: CamapsStep, eat: String, showTime: Boolean = true) {
+internal fun BolusHero(st: CamapsStep, eat: String, showTime: Boolean = true) {
     val ink = LocalContentColor.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -947,7 +949,7 @@ private const val NOT_MEAL = "not Meal or snack"
  * glucose check carries its "If ...: then" line in bold words instead of a coloured box.
  */
 @Composable
-private fun StepRow(st: CamapsStep, eat: String) {
+internal fun StepRow(st: CamapsStep, eat: String) {
     val ink = LocalContentColor.current
     val parts = st.sub?.split(" · ").orEmpty()
     val slow = parts.any { it.equals(NOT_MEAL, true) }

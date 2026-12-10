@@ -41,6 +41,18 @@ data class CamapsStep(
     enum class Kind { Bolus, AddMeal, Mode, Check, Other }
 }
 
+/**
+ * A step's title on the card and the overlay, numbered in CamAPS order when there is more than one, in the app's own
+ * words for where it goes (UX review 10 Dec 2026: "Bolus 60 g" next to "Add meal 42 g" read as two meals):
+ * "1. Bolus calculator", "2. Add meal › Slowly absorbed meal". Pure (tests).
+ */
+internal fun stepTitle(st: CamapsStep, i: Int, count: Int): String =
+    (if (count > 1) "${i + 1}. " else "") + if (st.kind == CamapsStep.Kind.Bolus) "Bolus calculator" else st.label
+
+/** The planner's note for a part of the meal, as the foods only: "rest of the toast, jam and juice" -> "toast, jam and juice". Pure. */
+internal fun partNote(note: String?): String? =
+    note?.replace(Regex("^(the )?rest of (the |your )?", RegexOption.IGNORE_CASE), "")?.trim()?.ifBlank { null }
+
 data class CamapsView(val glucose: String?, val mealType: String?, val steps: List<CamapsStep>, val question: String?,
                       /** high / medium / low, worked out by the planner server from the carbs range. */
                       val confidence: String? = null,
@@ -110,7 +122,7 @@ object Camaps {
                 // 11 and 13 Nov 2026: the slow part went in as Meal or snack twice, both followed by lows.
                 val slow = type.startsWith("Slowly", true)
                 CamapsStep(CamapsStep.Kind.AddMeal, "Add meal › $type", o.d("carbs")?.let(::g) ?: "–", at,
-                    listOfNotNull(if (slow) "not Meal or snack" else null, o.s("note")?.let(::menu)).joinToString(" · ").ifBlank { null })
+                    listOfNotNull(if (slow) "not Meal or snack" else null, partNote(o.s("note"))?.let(::menu)).joinToString(" · ").ifBlank { null })
             }
             what.equals("Boost", true) || what.equals("Ease-off", true) -> {
                 val start = o.s("start"); val end = o.s("end")
@@ -338,7 +350,7 @@ object PlanOverlay {
                 setPadding(0, px(if (i == 0) 2 else 6), px(8), 0)
             }
             val left = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-            left.addView(text(c, "${i + 1}  ${st.label}", 14f, accent, bold = true))
+            left.addView(text(c, stepTitle(st, i, 2), 14f, accent, bold = true))
             val sub = listOfNotNull(
                 st.sub,
                 if (st.ifText != null || st.thenText != null) listOfNotNull(st.ifText, st.thenText).joinToString(" → ") else null,

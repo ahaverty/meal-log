@@ -2,7 +2,6 @@ package studio.alans.meallog
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,12 +10,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,8 +41,8 @@ import org.json.JSONObject
  * Stay under 10 coach (Alan, 10 Dec 2026), Gary Scheiner style: one short why, then the options.
  * The server forecasts the lunch or dinner peak and, when under 10 looks unlikely, up to 3 simulated options.
  * Calm by design (UX review, 10 Dec 2026): neutral colours (the CamAPS card stays the one accent), one verdict
- * line, the best option and Keep my plan up front, the reason, the range and the other options behind
- * "Why? Other ways". Once he keeps his plan or picks an option it is one line.
+ * line, the best option and Keep my plan up front, the reason, the range and the other options in a bottom sheet
+ * behind "Why?". Only options worth it ([worthIt]) show. Once he keeps his plan or picks an option it is one line.
  */
 data class CoachOption(val id: String, val label: String, val how: String, val peak: Double, val chance: Int,
                        val kinds: List<String>, val risk: Boolean, val check: String) {
@@ -88,10 +91,19 @@ internal fun coachLine(v: CoachView, kept: Boolean, rough: Boolean): String = wh
 }
 
 /**
+ * Worth showing (UX review 10 Dec 2026): an option gains at least 2 in 10 more times under 10, or a peak 1.0 lower.
+ * Anything less is noise next to the plan. Pure (tests).
+ */
+internal fun worthIt(o: CoachOption, v: CoachView): Boolean = o.chance - v.chance >= 20 || v.peak - o.peak >= 1.0
+
+/**
  * The coach above the CamAPS card. [rough]: the plan is still a rough guess (questions open).
  * onUse(id): apply an option; onKeep: Keep my plan; onChange: reopen after keeping; onUndo: back to the plan before an
  * option; onNoWalk: he can't walk now (hides walk options).
+ * Compact so the CamAPS card stays above the fold (UX review 10 Dec 2026): the verdict, the best option and Keep my
+ * plan; the why, the range and the other ways open in a bottom sheet instead of pushing the card down.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWalk: Boolean,
                onUse: (String) -> Unit, onKeep: () -> Unit, onChange: () -> Unit, onUndo: () -> Unit, onNoWalk: () -> Unit) {
@@ -99,38 +111,60 @@ fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWal
     val isRough = rough || v.rough
     // decided: one slim line
     val kept = kept || v.kept
-    val opts = v.options.filter { !(noWalk && it.walk) }
-    // No options (a course out, or nothing would help): nothing to choose, so no Keep my plan (10 Dec 2026).
-    if (v.chosen != null || kept || !v.show || opts.isEmpty()) {
+    val opts = v.options.filter { !(noWalk && it.walk) && worthIt(it, v) }
+    // Decided, or nothing to worry about: one line. A course out with no options: one line, no Keep my plan.
+    if (v.chosen != null || kept || !v.show || (opts.isEmpty() && v.eatingOut)) {
         val line = coachLine(v, kept, isRough)
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
             if (v.chosen != null) TextButton(onClick = onUndo, enabled = !busy) { Text("Undo") }
-            else if (kept && v.options.isNotEmpty()) TextButton(onClick = onChange) { Text("Change") }
+            else if (kept && v.options.any { worthIt(it, v) }) TextButton(onClick = onChange) { Text("Change") }
+        }
+        return
+    }
+    // No option worth it: just the verdict line and Keep my plan.
+    if (opts.isEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(coachHeadline(v, isRough) + ".", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = onKeep, enabled = !busy) { Text("Keep my plan") }
         }
         return
     }
     var open by remember(v) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
-            Text(coachHeadline(v, isRough), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 2.dp)) {
+            Text(coachHeadline(v, isRough), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(end = 8.dp))
-            if (open) {   // why first, then each option with how to do it inside its own card (UX review 10 Dec 2026)
-                if (v.why.isNotBlank()) Text(v.why, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, end = 8.dp))
-                Text("As planned likely about ${roundPeak(v.peak)}, between ${roundPeak(v.lo)} and ${roundPeak(v.hi)}.",
-                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
-                opts.forEach { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null, how = true) }
-            } else opts.firstOrNull()?.let { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 8.dp)) {
-                TextButton(onClick = onKeep, enabled = !busy, modifier = Modifier.heightIn(min = 44.dp)) { Text("Keep my plan") }
+            OptionRow(opts.first(), busy, onUse, if (opts.first().walk) onNoWalk else null)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onKeep, enabled = !busy) { Text("Keep my plan") }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 44.dp)) {
-                    Text(if (open) "Less" else if (opts.size > 1) "More ways (${opts.size - 1})" else "Details")
+                TextButton(onClick = { open = true }) {
+                    Text(if (opts.size > 1) "Why? More ways (${opts.size - 1})" else "Why?")
                 }
             }
         }
+    }
+    if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }) {
+            CoachDetails(v, opts, busy, onUse = { open = false; onUse(it) }, onNoWalk = onNoWalk)
+        }
+    }
+}
+
+/** The bottom sheet: why, the range as planned, then every option with how to do it inside its own card. */
+@Composable
+internal fun CoachDetails(v: CoachView, opts: List<CoachOption>, busy: Boolean, onUse: (String) -> Unit, onNoWalk: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 12.dp, bottom = 24.dp)) {
+        Text("Stay under 10", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (v.why.isNotBlank()) Text(v.why, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp, end = 8.dp))
+        Text("As planned likely about ${roundPeak(v.peak)}, between ${roundPeak(v.lo)} and ${roundPeak(v.hi)}. " +
+            "${in10(v.chance)} times under 10.",
+            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
+        opts.forEach { OptionRow(it, busy, onUse, if (it.walk) onNoWalk else null, how = true) }
     }
 }
 
@@ -141,10 +175,10 @@ private fun OptionRow(o: CoachOption, busy: Boolean, onUse: (String) -> Unit, on
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Option: ${o.label}. ${in10(o.chance)} times under 10. Double tap to use." }
             .clickable(enabled = !busy, role = Role.Button) { onUse(o.id) }) {
-        Row(Modifier.heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(o.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text("${in10(o.chance)} times under 10", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        Row(Modifier.heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(o.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text("${in10(o.chance)} times under 10, likely about ${roundPeak(o.peak)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 if (how && o.how.isNotBlank()) Text(o.how + (if (o.risk) " Makes a low likelier later." else ""),
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
