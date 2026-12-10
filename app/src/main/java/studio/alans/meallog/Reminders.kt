@@ -416,7 +416,8 @@ object Reminders {
         // Urgent = bolus not seen, or a glucose check that came true (or glucose couldn't be read).
         // Those ring, nag and pop up over other apps. Everything else (log your food, plan steps,
         // plain timers) is one silent notification that stays until answered or goes stale.
-        val urgent = r.bolus || chk != null
+        // the stay under 10 coach's second part of a split meal is a bolus too: it rings (UX review, 10 Dec 2026)
+        val urgent = r.bolus || chk != null || r.key == "coach-bolus2"
         val tap = if (r.bolus) openUrl(c, BolusCheck.planUrl(id), id)
             else if (r.meal != 0L) PendingIntent.getActivity(c, 3000 + id,
                 SheetActivity.intent(c, r.meal, 0.0, r.mealCarbs).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

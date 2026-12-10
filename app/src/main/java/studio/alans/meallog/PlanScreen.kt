@@ -233,6 +233,35 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         plan = withAnchor; p.planJson = withAnchor.json().toString()
         shift(PlanTimeline.startedShift(now, pl.eatAt))
     }
+    // Stay under 10 coach (10 Dec 2026): an option or Undo replaces the plan with the server's version of it,
+    // the old plan's reminders go and the new ones are armed; Keep my plan only records the choice.
+    var coachBusy by remember { mutableStateOf(false) }
+    var noWalk by remember { mutableStateOf(false) }
+    fun coachApply(option: String) {
+        val pl = plan ?: return
+        coachBusy = true
+        scope.launch {
+            try {
+                val j = api.coachApply(pl.session, option)
+                val n = Plan.of(j, pl.asked, System.currentTimeMillis()).copy(coachKept = option == "original")
+                Reminders.open(c).filter { it.setAt >= pl.madeAt - 5000 && it.meal == 0L }.forEach { Reminders.cancel(c, it.id) }
+                armPlan(c, n)
+                plan = n; p.planJson = n.json().toString(); p.planAt = n.madeAt; p.planCarbs = (n.carbs ?: -1.0).toFloat()
+            } catch (e: Exception) { error = e.message }
+            coachBusy = false
+        }
+    }
+    fun coachKeep() {
+        val pl = plan ?: return
+        val n = pl.copy(coachKept = true)
+        plan = n; p.planJson = n.json().toString()
+        scope.launch { runCatching { api.coachChoice(pl.session, "original") } }
+    }
+    fun coachChange() {
+        val pl = plan ?: return
+        val n = pl.copy(coachKept = false)
+        plan = n; p.planJson = n.json().toString()
+    }
     fun notEating() {
         val pl = plan ?: return
         Reminders.open(c).filter { it.setAt >= pl.madeAt - 5000 && it.meal == 0L }.forEach { Reminders.cancel(c, it.id) }
@@ -260,6 +289,12 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                 scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
             })
             else PlanResult(pl, onShift = ::shift, onNotEating = ::notEating, onAnswer = { send(it) },
+                coach = { cv -> CoachView.of(pl.coach)?.let { v ->
+                    CoachBlock(v, pl.coachKept, rough = cv.rough && (cv.asks.isNotEmpty() || cv.need != null), busy = coachBusy,
+                        noWalk = noWalk, onUse = ::coachApply, onKeep = ::coachKeep, onChange = ::coachChange,
+                        onUndo = { coachApply("original") },
+                        onNoWalk = { noWalk = true; scope.launch { runCatching { api.coachChoice(pl.session, "no_walk") } } })
+                } },
                 onStarted = ::started, focusBolus = start?.bolus != null,
                 onPhoto = { camera.launch(shot.first) },
                 onWeight = { what ->
@@ -685,7 +720,7 @@ private fun Questions(cv: CamapsView, onAnswer: (String) -> Unit, onPhoto: () ->
 @Composable
 private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Unit, onAnswer: (String) -> Unit = {},
                        onPhoto: () -> Unit = {}, onWeight: (String) -> Unit = {}, onStarted: () -> Unit = {},
-                       focusBolus: Boolean = false) {
+                       focusBolus: Boolean = false, coach: @Composable (CamapsView) -> Unit = {}) {
     val c = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val cv = remember(pl) { Camaps.view(pl) }
@@ -713,6 +748,7 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
     pl.under10?.let { Under10Card(it) }
+    coach(cv)   // stay under 10 coach: one verdict, the best option, Keep my plan (10 Dec 2026)
 
     val eat = Api.hhmm(pl.eatAt)
     Surface(shape = RoundedCornerShape(24.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer,

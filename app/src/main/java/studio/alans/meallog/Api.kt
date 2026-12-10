@@ -62,7 +62,11 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 /** One plain line on why the bolus is when it is (extras.bolus_why, 9 Dec 2026); "" from older servers. */
                 val bolusWhy: String = "",
                 /** He tapped "I've started eating" (ms): the bolus counts from this bite, not the planned one. */
-                val startedAt: Long = 0) {
+                val startedAt: Long = 0,
+                /** Stay under 10 coach (extras.coach, 10 Dec 2026): forecast, options, chosen/committed. */
+                val coach: JSONObject? = null,
+                /** He tapped Keep my plan: the coach shrinks to one line. */
+                val coachKept: Boolean = false) {
     /** When [min] minutes into the plan falls, after any move. */
     fun at(min: Int): Long = madeAt + shiftMs + min * 60_000L
     /** When he planned to start eating. */
@@ -73,8 +77,8 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
             .put("bolus_when", bolusWhen).put("carbs", carbs).put("slow_carbs", slowCarbs).put("summary", summary)
             .put("reminders", JSONArray().apply { steps.forEach { put(it.json()) } })
             .put("camaps", camaps).put("menu", menu).put("under10", under10).put("test_day", testDay)
-            .put("bolus_why", bolusWhy.ifBlank { null }))
-        .put("eating_out", eatingOut).put("started_at", startedAt)
+            .put("bolus_why", bolusWhy.ifBlank { null }).put("coach", coach))
+        .put("eating_out", eatingOut).put("started_at", startedAt).put("coach_kept", coachKept)
 
     companion object {
         fun of(j: JSONObject, asked: String = j.optString("asked"), madeAt: Long = j.optLong("made_at", System.currentTimeMillis())): Plan {
@@ -92,7 +96,9 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 j.optJSONObject("eating_out"),
                 x.optJSONObject("test_day")?.takeIf { it.length() > 0 },
                 x.optString("bolus_why").takeIf { it != "null" }.orEmpty().trim(),
-                j.optLong("started_at", 0))
+                j.optLong("started_at", 0),
+                x.optJSONObject("coach")?.takeIf { it.has("forecast") },
+                j.optBoolean("coach_kept"))
         }
     }
 }
@@ -232,6 +238,14 @@ class Api(c: Context) {
 
     /** One look at a plan job: {state: working|done|failed|unknown, stages, ...}. */
     suspend fun planStatus(job: String): JSONObject = call(req("/plan/$job").build())
+
+    /** Stay under 10 coach: "original" (Keep my plan), an option id, or "no_walk". */
+    suspend fun coachChoice(session: String?, choice: String): JSONObject =
+        call(post("/coach/choice", JSONObject().put("session", session).put("choice", choice)))
+
+    /** The plan with that option applied by the server in code: {text, extras, session}. */
+    suspend fun coachApply(session: String?, option: String): JSONObject =
+        call(post("/coach/apply", JSONObject().put("session", session).put("option", option)))
 
     /** Latest CGM reading (Nightscout via the server), for reminders that only matter if glucose agrees. */
     suspend fun glucose(): Glucose {
