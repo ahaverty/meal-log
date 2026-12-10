@@ -303,6 +303,21 @@ class Api(c: Context) {
     suspend fun out(): JSONObject = call(req("/out").build())
     suspend fun outStart(place: String?): JSONObject =
         call(post("/out/start", JSONObject().apply { if (!place.isNullOrBlank()) put("place", place) }))
+    /** A night out later (10 Dec 2026): the menu is looked for now, nothing is recorded until he gets there. */
+    suspend fun outPlanAhead(place: String?, at: Long): JSONObject =
+        call(post("/out/start", JSONObject().put("ahead", true).put("at", stamp(at)).apply { if (!place.isNullOrBlank()) put("place", place) }))
+    /** Look for the menu again (optionally at a corrected place). */
+    suspend fun outMenu(place: String? = null): JSONObject =
+        call(post("/out/menu", JSONObject().apply { if (!place.isNullOrBlank()) put("place", place) }))
+    /** A dish tried ahead: a draft plan in the background, nothing logged. */
+    suspend fun outAhead(text: String): JSONObject = call(post("/out/ahead", JSONObject().put("text", text)))
+    suspend fun outAheadDelete(id: String): JSONObject = call(post("/out/ahead/delete", JSONObject().put("id", id)))
+    /** The whole night as if it never happened (course plans, their notes, the drinks' diary entries). */
+    suspend fun outDelete(id: String): JSONObject = call(post("/out/delete", JSONObject().put("id", id)))
+    suspend fun outCourseDelete(id: String, at: String): JSONObject =
+        call(post("/out/course/delete", JSONObject().put("id", id).put("at", at)))
+    suspend fun outDrinkDelete(id: String, at: String): JSONObject =
+        call(post("/out/drink/delete", JSONObject().put("id", id).put("at", at)))
     suspend fun outLeaving(walking: Boolean, walkMin: Int): JSONObject =
         call(post("/out/leaving", JSONObject().put("walking", walking).put("walk_min", walkMin)))
     suspend fun outClose(): JSONObject = call(post("/out/close", JSONObject()))

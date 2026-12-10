@@ -381,7 +381,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                 }
                 // the other ways in: a night out, a low, and the experiments
                 FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!EatingOut.active(c)) FilledTonalButton(onClick = { go(Page.Out) }) { Text("Eating out") }
+                    if (!EatingOut.active(c) && !EatingOut.planned(c)) FilledTonalButton(onClick = { go(Page.Out) }) { Text("Eating out") }
                     OutlinedButton(onClick = { go(Page.Hypo) }) { Text("Treat a low") }
                     OutlinedButton(onClick = { go(Page.Experiments) }) { Text("Experiments") }
                 }
@@ -448,7 +448,7 @@ private fun clockToday(hour: Int, minute: Int, now: Long = System.currentTimeMil
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(initial: Long, title: String, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeDialog(initial: Long, title: String, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     val cal = remember { java.util.Calendar.getInstance().apply { timeInMillis = initial } }
     val st = rememberTimePickerState(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), is24Hour = true)
     AlertDialog(onDismissRequest = onDismiss,
