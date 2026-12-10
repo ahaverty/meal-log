@@ -312,6 +312,9 @@ class Api(c: Context) {
     /** "Note something about this run": a Nightscout note tagged #<meal>-test. */
     suspend fun testDayNote(text: String, label: String, meal: String): JSONObject =
         call(post("/test-day/note", JSONObject().put("text", text).put("label", label).put("meal", meal)))
+    /** Morning rise test: "Up at?" answered with Just now. */
+    suspend fun testDayUp(experimentId: Int, date: String?): JSONObject =
+        call(post("/test-day/up", JSONObject().put("experiment_id", experimentId).put("date", date)))
     suspend fun testDayStop(experimentId: Int): JSONObject =
         call(post("/test-day/stop", JSONObject().put("experiment_id", experimentId).put("confirm", true)))
 

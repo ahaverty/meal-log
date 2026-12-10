@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -156,6 +157,46 @@ data class TestToday(val experimentId: Int, val meal: String, val run: Int, val 
     }
 }
 
+/** Today's run of a test from GET /test-day's today_run: counted with its numbers, in progress or waiting for pump
+ *  data. Null when nothing of that day has come in. Pure (tests). */
+fun todayRun(j: JSONObject?, experimentId: Int, date: String?): RunLine? {
+    for (t in j?.optJSONArray("tests").objects()) {
+        if (t.optInt("experiment_id") != experimentId || (date != null && t.optString("date") != date)) continue
+        return t.optJSONObject("today_run")?.let(RunLine::of)?.takeIf { it.line.isNotBlank() }
+    }
+    return null
+}
+
+/** The morning rise test today (10 Dec 2026), from GET /test-day: before getting up "Up at?", then the 3 h. Pure (tests). */
+data class MorningToday(val experimentId: Int, val run: Int, val needed: Int, val rules: String, val date: String?,
+                        val upAt: Long?, val endAt: Long, val done: Boolean) {
+    val title: String get() = "Morning rise test today" + if (needed > 0) ", run $run of $needed" else ""
+    fun running(now: Long) = upAt != null && now < endAt
+    fun progress(now: Long): Float = upAt?.let { ((now - it).toFloat() / (endAt - it).coerceAtLeast(1)).coerceIn(0f, 1f) } ?: 0f
+
+    companion object {
+        fun of(j: JSONObject?, now: Long): MorningToday? {
+            for (t in j?.optJSONArray("tests").objects()) {
+                if (t.optString("kind") != "morning_rise") continue
+                val st = t.optString("status")
+                if (st != "on" && st != "done_for_today") continue
+                val w = t.optJSONObject("window") ?: continue
+                val from = Api.parseStamp(w.optString("start")) ?: continue
+                val end = Api.parseStamp(w.optString("end")) ?: continue
+                if (now < from) continue
+                val runs = t.optJSONObject("runs")
+                val done = runs?.optInt("done") ?: 0
+                val needed = runs?.optInt("needed") ?: 0
+                return MorningToday(t.optInt("experiment_id"), if (needed > 0) minOf(done + 1, needed) else done + 1, needed,
+                    t.optJSONObject("rules")?.optString("short").orEmpty(), t.optString("date").takeIf { it.isNotBlank() },
+                    t.optString("up_at").takeIf { it.isNotBlank() && it != "null" }?.let { Api.parseStamp(it) }, end,
+                    st == "done_for_today" || now >= end)
+            }
+            return null
+        }
+    }
+}
+
 /**
  * The test-day banner at the top of the Plan page (10 Dec 2026). Alan: the old lilac card "gives me no options
  * to say I am doing the test right now, but feels like it needs a button pressed every time I see it".
@@ -193,15 +234,27 @@ fun TestDayBanner(pl: Plan?, busy: Boolean, onStart: (String) -> Unit, go: (Page
         val s = saved
         if (s == null || s.experimentId != t.experimentId || s.startAt != at) save(TestRun.start(t, at))
     }
-    // No plan yet: is a test waiting for this meal?
-    var today by remember { mutableStateOf<TestToday?>(null) }
-    LaunchedEffect(pl == null) {
-        if (pl != null) return@LaunchedEffect
+    // Today's tests (on open, every resume and every 5 min): a test waiting for this meal, the morning rise test,
+    // and how today's run landed (counted, or waiting for pump data) once its window is over.
+    var day by remember { mutableStateOf<JSONObject?>(null) }
+    var resumed by remember { mutableIntStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(resumed) {
         while (true) {
-            runCatching { api.testDayToday() }.onSuccess { today = TestToday.of(it, System.currentTimeMillis()) }
+            runCatching { api.testDayToday() }.onSuccess { day = it; now = System.currentTimeMillis() }
             kotlinx.coroutines.delay(5 * 60_000L)
         }
     }
+    var today by remember { mutableStateOf<TestToday?>(null) }
+    LaunchedEffect(day, pl == null) { today = if (pl == null) TestToday.of(day, System.currentTimeMillis()) else null }
+    val morning = MorningToday.of(day, now)
+    var closedDone by remember { mutableStateOf(prefs.p.getString("test_done_closed", "").orEmpty()) }
+    fun closeDone(key: String) { closedDone = key; prefs.p.edit().putString("test_done_closed", key).apply() }
 
     var msg by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -215,10 +268,16 @@ fun TestDayBanner(pl: Plan?, busy: Boolean, onStart: (String) -> Unit, go: (Page
             runCatching {
                 when (kind) {
                     "stop" -> api.testDayStop(exp)
+                    "up" -> api.testDayUp(exp, date)
                     "void" -> api.testDaySkip("run", exp, date)
                     else -> api.testDaySkip(kind, exp, date)
                 }
             }.onSuccess {
+                if (kind == "up") {
+                    runCatching { api.testDayToday() }.onSuccess { day = it; now = System.currentTimeMillis() }
+                    working = false
+                    return@launch
+                }
                 msg = TestDay.done(kind)
                 if (kind != "day" || saved?.running(System.currentTimeMillis()) != true) save(null)
                 today = null
@@ -255,12 +314,62 @@ fun TestDayBanner(pl: Plan?, busy: Boolean, onStart: (String) -> Unit, go: (Page
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, end = 12.dp))
         }
         run != null -> Banner(compact = true) {
+            // how the run landed, from home: counted with its numbers, or waiting for pump data (it counts later)
+            val tr = todayRun(day, run.experimentId, run.date)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(TestDay.doneLine(run.run), style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(start = 10.dp).weight(1f))
+                RunMark(tr?.counted ?: true)
+                Text(tr?.line ?: TestDay.doneLine(run.run), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp).weight(1f))
                 TextButton(onClick = { go(Page.Experiments) }) { Text("See the test") }
                 IconButton(onClick = { save(run.copy(dismissed = true)) }) { Icon(Icons.Default.Close, "Close") }
+            }
+        }
+        morning != null && !morning.done && "${morning.experimentId}:${morning.date}" != closedDone -> Banner {
+            val m = morning
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (m.running(now)) Text("Morning rise run ${m.run} in progress", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                else {
+                    Dot()
+                    Text(m.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 10.dp).weight(1f))
+                }
+                if (m.running(now)) Text(TestDay.left(m.endAt - now), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary)
+                Menu(working, listOf(
+                    "Note something about this morning" to { noting = Triple(m.experimentId, "Morning rise run ${m.run}", "morning") },
+                    "Skip this morning" to { act("run", m.experimentId, m.date) },
+                    "" to {},
+                    "Stop the test…" to { confirmStop = m.experimentId }))
+            }
+            if (m.running(now)) {
+                LinearProgressIndicator(progress = { m.progress(now) }, modifier = Modifier.fillMaxWidth()
+                    .padding(end = 12.dp, top = 2.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                    .semantics { contentDescription = "${(m.progress(now) * 100).toInt()} percent of the test window gone" },
+                    drawStopIndicator = {})
+                Text("Up at ${Api.hhmm(m.upAt!!)}. " + TestDay.untilLine(TestDay.dontOf(m.rules), Api.hhmm(m.endAt)),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp, end = 12.dp))
+            } else {
+                Text(TestDay.doOf(m.rules), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 12.dp))
+                Text("Then for ${TestDay.hoursOf(m.rules)} h: ${TestDay.dontOf(m.rules)}.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, end = 12.dp)) {
+                    Text("Up at?", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    FilledTonalButton(onClick = { act("up", m.experimentId, m.date) }, enabled = !working) { Text("Just now") }
+                }
+            }
+        }
+        morning != null && morning.done && "${morning.experimentId}:${morning.date}" != closedDone &&
+            todayRun(day, morning.experimentId, morning.date) != null -> Banner(compact = true) {
+            val tr = todayRun(day, morning.experimentId, morning.date)!!
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RunMark(tr.counted)
+                Text(tr.line, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp).weight(1f))
+                TextButton(onClick = { go(Page.Experiments) }) { Text("See the test") }
+                IconButton(onClick = { closeDone("${morning.experimentId}:${morning.date}") }) { Icon(Icons.Default.Close, "Close") }
             }
         }
         td != null -> Banner {
