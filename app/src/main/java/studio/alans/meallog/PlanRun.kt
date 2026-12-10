@@ -50,6 +50,16 @@ import kotlin.math.exp
  * another app with the screen on, a small bubble shows the clock.
  */
 object PlanRun {
+    /** What a plan usually takes: the server's figure from his own recent plans when it sent one (10 Dec 2026:
+     *  the fixed 35 s was well under the real ~50 s), else the old guesses. A menu search always takes longer. */
+    fun expectedSecs(menu: Boolean, photo: Boolean, reply: Boolean, server: Int): Float = when {
+        menu -> 110f
+        server > 0 -> server.toFloat()
+        photo -> 55f
+        reply -> 25f
+        else -> 30f
+    }
+
     private const val TAG = "PlanRun"
     private const val PREFS = "plan_run"
 
@@ -59,7 +69,9 @@ object PlanRun {
                      /** "under10": can I have this and stay under 10? course: a course in restaurant mode. */
                      val mode: String? = null, val course: Boolean = false,
                      /** A re-plan the bolus check asked for ahead (a server draft): adopted once it is shown. */
-                     val draft: Boolean = false) {
+                     val draft: Boolean = false,
+                     /** The server's "usually about" for this kind of plan, from his real recent plans; 0 = not known. */
+                     val expected: Int = 0) {
         val busy get() = error == null
         fun json(): JSONObject = JSONObject().put("asking", asking).put("asked", asked).put("text", text)
             .put("started_at", startedAt).put("photo", photo).put("reply", reply).put("prev_made_at", prevMadeAt)
@@ -160,7 +172,7 @@ object PlanRun {
                     s = s.copy(job = api.plan(s.text, jpeg, s.session, s.eatIn, s.mode, s.course))
                     state.value = s; save(app, s)
                 }
-                val pl = poll(api, s) { st -> s = s.copy(stages = st); state.value = s; PlanService.update(app, s) }
+                val pl = poll(api, s) { st, exp -> s = s.copy(stages = st, expected = if (exp > 0) exp else s.expected); state.value = s; PlanService.update(app, s) }
                 if (s.draft) runCatching { api.adoptPlan(s.job!!) }.onFailure { Log.w(TAG, "adopt", it) }   // its note and log line
                 apply(app, pl, s)
                 state.value = null
@@ -181,7 +193,7 @@ object PlanRun {
     }
 
     /** Waits for the server's job. Signal blips (screen off, lifts, 4G handovers) are ridden out for a few minutes. */
-    private suspend fun poll(api: Api, s: State, onStage: (List<String>) -> Unit): Plan {
+    private suspend fun poll(api: Api, s: State, onStage: (List<String>, Int) -> Unit): Plan {
         var lastOk = System.currentTimeMillis()
         while (true) {
             val j = try {
@@ -192,7 +204,7 @@ object PlanRun {
                 if (System.currentTimeMillis() - lastOk > 4 * 60_000L) throw e
                 delay(3000); continue
             }
-            j.optJSONArray("stages")?.let { a -> onStage((0 until a.length()).map { a.optString(it) }) }
+            j.optJSONArray("stages")?.let { a -> onStage((0 until a.length()).map { a.optString(it) }, j.optInt("expected_s", 0)) }
             when (j.optString("state")) {
                 "done" -> return Plan.of(j, s.asked, System.currentTimeMillis())
                 "failed" -> throw RuntimeException(j.optString("error", "The planner failed"))
@@ -442,7 +454,7 @@ object PlanBubble {
             cv.drawArc(oval, 0f, 360f, false, track)
             val secs = if (s == null) 0L else ((System.currentTimeMillis() - s.startedAt) / 1000).coerceAtLeast(0)
             val menu = s?.stages?.any { it.contains("menu") } == true
-            val expected = when { menu -> 110f; s?.photo == true -> 50f; s?.reply == true -> 25f; else -> 35f }
+            val expected = PlanRun.expectedSecs(menu, s?.photo == true, s?.reply == true, s?.expected ?: 0)
             val frac = (1f - exp(-secs / expected * 1.6f)).coerceIn(0.03f, 0.95f)
             cv.drawArc(oval, -90f, 360f * frac, false, ring)
             cv.drawText("%d:%02d".format(secs / 60, secs % 60), w / 2, h / 2 + 2 * d, txt)

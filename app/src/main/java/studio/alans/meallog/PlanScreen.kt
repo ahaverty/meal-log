@@ -304,7 +304,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
 
         if (busy) {
             PlanProgress(run!!.asking, run.stages, run.startedAt, photoSent = run.photo || run.stages.firstOrNull() == "Looking at the photo",
-                reply = run.reply, onCancel = { PlanRun.cancel(c) })
+                reply = run.reply, serverExpected = run.expected, onCancel = { PlanRun.cancel(c) })
             return@Column
         }
         photo?.let { b ->
@@ -563,18 +563,18 @@ private val STAGE_ORDER = listOf("Looking at the photo", "Reading your meal", "F
 
 /**
  * While the planner works: what it's doing now (live from the server), what it has done, a bar
- * that fills over the usual time (35 s a meal, longer for a photo, ~2 min once it looks for a
- * menu) and a clock. Cancel just stops waiting.
+ * that fills over the usual time (the server's figure from his recent plans of this kind, ~2 min once it
+ * looks for a menu) and a clock. Cancel just stops waiting.
  */
 @Composable
 private fun PlanProgress(asking: String, stages: List<String>, startedAt: Long, photoSent: Boolean, reply: Boolean,
-                         onCancel: () -> Unit) {
+                         serverExpected: Int = 0, onCancel: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(startedAt) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(250) } }
     val secs = ((now - startedAt) / 1000).coerceAtLeast(0)
     val menu = stages.any { it.contains("menu") }
-    val expected = when { menu -> 110f; photoSent -> 50f; reply -> 25f; else -> 35f }
+    val expected = PlanRun.expectedSecs(menu, photoSent, reply, serverExpected)
     // eases towards the end and never gets there until the answer does
     val frac = (1f - kotlin.math.exp(-(now - startedAt) / 1000f / expected * 1.6f)).coerceIn(0.03f, 0.95f)
     val bar by animateFloatAsState(frac, label = "plan")
