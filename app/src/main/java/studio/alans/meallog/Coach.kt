@@ -50,7 +50,7 @@ data class CoachOption(val id: String, val label: String, val how: String, val p
 data class CoachView(val peak: Double, val lo: Double, val hi: Double, val chance: Int, val rough: Boolean,
                      val why: String, val show: Boolean, val options: List<CoachOption>, val chosen: String?,
                      val committedLabel: String?, val committedChance: Int?, val committedPeak: Double?,
-                     val kept: Boolean = false) {
+                     val kept: Boolean = false, val eatingOut: Boolean = false) {
     companion object {
         fun of(j: JSONObject?): CoachView? {
             val f = j?.optJSONObject("forecast") ?: return null
@@ -63,7 +63,8 @@ data class CoachView(val peak: Double, val lo: Double, val hi: Double, val chanc
             return CoachView(f.optDouble("peak"), f.optDouble("lo"), f.optDouble("hi"), f.optInt("chance"),
                 j.optBoolean("rough"), j.optString("why").takeIf { it != "null" }.orEmpty(), j.optBoolean("show"), opts,
                 j.optString("chosen").takeIf { it.isNotBlank() && it != "null" },
-                com?.optString("label"), com?.optInt("chance"), com?.optDouble("peak"), j.optBoolean("kept"))
+                com?.optString("label"), com?.optInt("chance"), com?.optDouble("peak"), j.optBoolean("kept"),
+                j.optBoolean("eating_out"))
         }
     }
 }
@@ -79,6 +80,14 @@ internal fun coachHeadline(v: CoachView, rough: Boolean): String =
     if (!v.show) "Should stay under 10, likely about ${roundPeak(v.peak)}" + (if (rough) " (rough guess)" else "")
     else "Likely about ${roundPeak(v.peak)}. ${in10(v.chance)} times under 10" + (if (rough) " (rough guess)" else "")
 
+/** The coach as one line, once decided or when there is nothing to choose. Pure (tests). */
+internal fun coachLine(v: CoachView, kept: Boolean, rough: Boolean): String = when {
+    v.chosen != null -> "Using: ${v.committedLabel ?: "an option"}. " + (v.committedChance?.let { "${in10(it)} times under 10." } ?: "")
+    kept -> "Keeping it. Likely about ${roundPeak(v.peak)}."
+    v.eatingOut && v.show -> coachHeadline(v, rough) + ". Enjoy it, the 3 h check follows."
+    else -> coachHeadline(v, rough) + "."
+}
+
 /**
  * The coach above the CamAPS card. [rough]: the plan is still a rough guess (questions open).
  * onUse(id): apply an option; onKeep: Keep my plan; onChange: reopen after keeping; onUndo: back to the plan before an
@@ -91,13 +100,10 @@ fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWal
     val isRough = rough || v.rough
     // decided: one slim line
     val kept = kept || v.kept
-    if (v.chosen != null || kept || !v.show) {
-        val line = when {
-            v.chosen != null -> "Using: ${v.committedLabel ?: "an option"}. " +
-                (v.committedChance?.let { "${in10(it)} times under 10." } ?: "")
-            kept -> "Keeping it. Likely about ${roundPeak(v.peak)}."
-            else -> coachHeadline(v, isRough) + "."
-        }
+    val opts = v.options.filter { !(noWalk && it.walk) }
+    // No options (a course out, or nothing would help): nothing to choose, so no Keep my plan (10 Dec 2026).
+    if (v.chosen != null || kept || !v.show || opts.isEmpty()) {
+        val line = coachLine(v, kept, isRough)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
             if (v.chosen != null) TextButton(onClick = onUndo, enabled = !busy) { Text("Undo") }
@@ -105,7 +111,6 @@ fun CoachBlock(v: CoachView, kept: Boolean, rough: Boolean, busy: Boolean, noWal
         }
         return
     }
-    val opts = v.options.filter { !(noWalk && it.walk) }
     var open by remember(v) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {

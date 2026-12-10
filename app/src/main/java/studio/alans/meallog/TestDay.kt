@@ -287,6 +287,9 @@ fun TestDayBanner(pl: Plan?, busy: Boolean, onStart: (String) -> Unit, go: (Page
     }
 
     val run = saved?.takeIf { it.shown(now) && (td == null || it.experimentId == td.experimentId) }
+    // A plan for another meal is up: a finished run's result line waits until it has gone (10 Dec 2026: "Run 1 ... 2.9
+    // lower" sat between the eating-out card and a course plan). A running run, or one for this meal, still shows.
+    val otherPlan = pl != null && td == null
     when {
         msg != null -> Banner(compact = true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -313,6 +316,7 @@ fun TestDayBanner(pl: Plan?, busy: Boolean, onStart: (String) -> Unit, go: (Page
             Text(TestDay.untilLine(run.dont, Api.hhmm(run.endAt)), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, end = 12.dp))
         }
+        run != null && !run.running(now) && otherPlan -> {}
         run != null -> Banner(compact = true) {
             // how the run landed, from home: counted with its numbers, or waiting for pump data (it counts later)
             val tr = todayRun(day, run.experimentId, run.date)
@@ -361,7 +365,7 @@ fun TestDayBanner(pl: Plan?, busy: Boolean, onStart: (String) -> Unit, go: (Page
                 }
             }
         }
-        morning != null && morning.done && "${morning.experimentId}:${morning.date}" != closedDone &&
+        morning != null && morning.done && !otherPlan && "${morning.experimentId}:${morning.date}" != closedDone &&
             todayRun(day, morning.experimentId, morning.date) != null -> Banner(compact = true) {
             val tr = todayRun(day, morning.experimentId, morning.date)!!
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -272,7 +272,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         CareLinesBar()   // Dexcom G7 and pump site life, two slim lines (9 Dec 2026)
         val pl = plan
-        EatingOutBanner { go(Page.Out) }
+        EatingOutBanner(slim = pl != null) { go(Page.Out) }
         TestDayBanner(pl, busy, onStart = { send(it) }, go = go)   // test days by state (10 Dec 2026)
         if (pl == null && !busy) AfterLowCard { go(Page.Hypo) }
         if (pl == null) {
@@ -319,7 +319,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
             Spacer(Modifier.height(8.dp))
         }
         if (pl != null) {
-            Text(if (pl.menu != null) "Something else?" else "Change this plan", style = MaterialTheme.typography.labelLarge,
+            Text(if (pl.menu != null) "Something else?" else if (courseNumber(pl) != null) "Change this course" else "Change this plan", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp))
         }
         val canSend = text.isNotBlank() || photo != null
@@ -389,10 +389,13 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         }
         if (pl != null) {
             PlanDetails(pl)
-            OutlinedButton(onClick = { newMeal() }, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).height(52.dp)) {
+            // On a night out the next thing is the next course, planned from the night's page (restaurant mode).
+            val nightOut = courseNumber(pl) != null && EatingOut.active(c)
+            OutlinedButton(onClick = { if (nightOut) go(Page.Out) else newMeal() },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).height(52.dp)) {
                 Icon(Icons.Default.Add, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Plan a new meal", style = MaterialTheme.typography.titleSmall)
+                Text(if (nightOut) "Add the next course" else "Plan a new meal", style = MaterialTheme.typography.titleSmall)
             }
         }
     }
@@ -622,6 +625,9 @@ private fun PlanProgress(asking: String, stages: List<String>, startedAt: Long, 
     }
 }
 
+/** Which course of the night this plan is (the server's copy of the night includes it), or null for a meal. */
+internal fun courseNumber(pl: Plan): Int? = pl.eatingOut?.let { EatingOut.courses(it).size }?.takeIf { it > 0 }
+
 /** A plan holds until an hour after he planned to start eating. */
 private fun fresh(pl: Plan): Boolean =
     System.currentTimeMillis() < pl.eatAt + 60 * 60_000L
@@ -741,10 +747,14 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     // FX Watcher's carb widget offers this plan's bolus carbs (if its "Carbs for CamAPS" is on).
     LaunchedEffect(pl) { Camaps.sharePlanWithFxWatcher(c, pl) }
 
+    // A course on a night out says which (10 Dec 2026: it read as a meal of its own under the eating-out card).
+    courseNumber(pl)?.let { n ->
+        Text("Course $n", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(bottom = 2.dp))
+    }
     Text(pl.asked.lines().first(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
         maxLines = 2, overflow = TextOverflow.Ellipsis)
-    val facts = listOfNotNull(cv.glucose?.let { "Glucose $it" }, cv.mealType?.let { "$it meal" }, "planned ${Api.hhmm(pl.madeAt)}",
-        Api.irishNote(pl.madeAt))
+    // Glucose is not repeated here: the card's chip shows it live (10 Dec 2026: "10.3 falling" here, "10.1 High" there).
+    val facts = listOfNotNull(cv.mealType?.let { "$it meal" }, "planned ${Api.hhmm(pl.madeAt)}", Api.irishNote(pl.madeAt))
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
     pl.under10?.let { Under10Card(it) }
@@ -769,7 +779,7 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.onPrimaryContainer.copy(alpha = 0.14f))
                 if (st.kind == CamapsStep.Kind.Bolus) {
                     Column(Modifier.bringIntoViewRequester(bring)) {
-                        if (i == 0) BolusHero(st, eat) else StepRow(st.copy(sub = null), eat)
+                        if (i == 0) BolusHero(st, eat, showTime = m.bolusAt == null) else StepRow(st.copy(sub = null), eat)
                         BolusChips(m) { ate -> if (ate == "all") BolusCheck.setAte(c, "all") else BolusCheck.adopt(c, ate) }
                     }
                 } else StepRow(st, eat)
@@ -910,14 +920,14 @@ private fun PlannedAt(pl: Plan) {
 
 /** The bolus, the one number that matters most: grams big, when in words beside it. */
 @Composable
-private fun BolusHero(st: CamapsStep, eat: String) {
+private fun BolusHero(st: CamapsStep, eat: String, showTime: Boolean = true) {
     val ink = LocalContentColor.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(st.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 color = ink.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
             // only when it isn't the eating time already shown above
-            st.time?.takeIf { it != eat }?.let {
+            st.time?.takeIf { showTime && it != eat }?.let {
                 Text("at $it", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
         }

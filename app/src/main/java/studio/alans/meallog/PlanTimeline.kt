@@ -37,6 +37,18 @@ object PlanTimeline {
         else -> "${min / 60} h ${min % 60} min"
     }
 
+    /**
+     * When the bolus is due. A "now" bolus (in_min 0 or less) arms a 10 min "did you bolus?" check, and that
+     * check's time is not the bolus time (10 Dec 2026: an eating-out course said "Bolus in 9 min" for a bolus
+     * that was due now). Later boluses follow their reminder, which moves with +10/+20.
+     */
+    fun bolusAt(bolusInMin: Int?, planned: Long?, reminderAt: Long?): Long? =
+        if (bolusInMin != null && bolusInMin <= 0) planned else reminderAt ?: planned
+
+    /** Timing words that only repeat when ("now", "15:21", "at 15:21"): the headline already says it. */
+    fun sameAsHeadline(timing: String?): Boolean = timing == null ||
+        timing.trim().lowercase().let { it == "now" || it == "bolus now" || Regex("""(at )?\d{1,2}:\d{2}""").matches(it) }
+
     /** "Bolus in 12 min (20:06)", then "Bolus now", then "Bolused 20:07". Null when the plan has no bolus. */
     fun next(now: Long, bolusAt: Long?, bolusedAt: Long?): Next? = when {
         bolusedAt != null -> Next("Bolused ${hhmm(bolusedAt)}", done = true)

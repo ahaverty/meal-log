@@ -12,6 +12,26 @@ class PlanTimelineTest {
         set(2026, Calendar.DECEMBER, 9, h, m, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
+    @Test fun nowBolusIsNotItsCheck() {
+        // 10 Dec 2026: a course planned 15:25 with "bolus now" armed its "did you bolus?" check for 15:35,
+        // and the card said "Bolus in 9 min (15:35)". The bolus is due at 15:25; 15:35 is only the ring.
+        val planned = at(15, 25); val check = at(15, 35)
+        assertEquals(planned, PlanTimeline.bolusAt(0, planned, check))
+        assertEquals("Bolus now", PlanTimeline.next(at(15, 26), PlanTimeline.bolusAt(0, planned, check), null)!!.text)
+        assertFalse(PlanTimeline.afterBite(planned, PlanTimeline.bolusAt(0, planned, check)))
+        // a later bolus follows its reminder (moved by +10)
+        assertEquals(at(15, 55), PlanTimeline.bolusAt(20, at(15, 45), at(15, 55)))
+        assertEquals(at(15, 45), PlanTimeline.bolusAt(20, at(15, 45), null))
+        assertNull(PlanTimeline.bolusAt(null, null, null))
+    }
+
+    @Test fun timingThatOnlyRepeatsTheTime() {
+        assertTrue(PlanTimeline.sameAsHeadline("now"))
+        assertTrue(PlanTimeline.sameAsHeadline("15:21"))
+        assertTrue(PlanTimeline.sameAsHeadline("at 9:05"))
+        assertFalse(PlanTimeline.sameAsHeadline("30 min after first bite"))
+    }
+
     @Test fun nextStepLine() {
         val bolus = at(20, 6)
         assertEquals("Bolus in 12 min (20:06)", PlanTimeline.next(at(19, 54), bolus, null)!!.text)

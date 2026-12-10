@@ -126,7 +126,7 @@ object EatingOut {
 
 /** The Plan page's line while a night is on (or the morning after, with the summary). */
 @Composable
-fun EatingOutBanner(onOpen: () -> Unit) {
+fun EatingOutBanner(slim: Boolean = false, onOpen: () -> Unit) {
     val c = LocalContext.current
     EatingOut.version.collectAsState().value
     val cs = MaterialTheme.colorScheme
@@ -135,16 +135,18 @@ fun EatingOutBanner(onOpen: () -> Unit) {
         val n = EatingOut.courses(s).size
         val d = s.optInt("drink_count")
         Surface(onClick = onOpen, shape = RoundedCornerShape(20.dp), color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            modifier = Modifier.fillMaxWidth().padding(bottom = if (slim) 10.dp else 12.dp)) {
+            // With a plan up it is one line over it (10 Dec 2026: a big card, then the plan, read as two things).
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = if (slim) 2.dp else 10.dp, bottom = if (slim) 2.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
+                    val facts = listOfNotNull("since ${clock(s.optString("start"))}", "$n course${if (n == 1) "" else "s"}",
+                        if (d > 0) "$d drink${if (d == 1) "" else "s"}" else null).joinToString(" · ")
                     Text("Eating out" + (placeOf(s)?.let { " at $it" } ?: ""), style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold)
-                    Text(listOfNotNull("since ${clock(s.optString("start"))}", "$n course${if (n == 1) "" else "s"}",
-                        if (d > 0) "$d drink${if (d == 1) "" else "s"}" else null).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall)
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(facts, style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = onOpen) { Text("Open") }
+                TextButton(onClick = onOpen) { Text(if (slim) "The night" else "Open") }
             }
         }
         return

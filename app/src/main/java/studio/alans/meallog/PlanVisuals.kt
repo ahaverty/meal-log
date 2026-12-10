@@ -164,7 +164,7 @@ fun BolusChips(m: CardModel, onAte: (String) -> Unit) {
     val tap = if (v?.tap == true) true else m.tap
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp).animateContentSize()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            m.timing?.let { t ->
+            m.timing?.takeIf { !PlanTimeline.sameAsHeadline(it) }?.let { t ->
                 Chip(t, ink.copy(alpha = 0.10f), ink, lead = { Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(16.dp), tint = ink) })
             }
             if (glance != null) {
@@ -299,7 +299,7 @@ fun careLines(json: String?, now: Long): List<CareLines.Line> {
 /** The card's model from the plan, its reminders, the last bolus and the cached check. */
 fun cardModel(c: android.content.Context, pl: Plan, cv: CamapsView, now: Long, bolusedAt: Long?): CardModel {
     val r = Reminders.open(c).firstOrNull { it.bolus && it.setAt >= pl.madeAt - 5000 }
-    val bolusAt = r?.at ?: pl.bolusInMin?.let(pl::at)
+    val bolusAt = PlanTimeline.bolusAt(pl.bolusInMin, pl.bolusInMin?.let(pl::at), r?.at)
     val bolus = cv.steps.firstOrNull { it.kind == CamapsStep.Kind.Bolus }
     val slow = cv.steps.firstOrNull { it.kind == CamapsStep.Kind.AddMeal && it.label.endsWith("Slowly absorbed meal") }
     val gt = pl.camaps?.optJSONObject("glucose_tap")

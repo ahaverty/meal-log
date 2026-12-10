@@ -19,4 +19,12 @@ class CoachTest {
         assertEquals("Should stay under 10, likely about 10 (rough guess)", coachHeadline(view(show = false), true))
         assertFalse(coachHeadline(view(), true).contains("U "))
     }
+
+    @Test fun oneLineWithNothingToChoose() {
+        // a course out: no options, so one line and no Keep my plan
+        val out = view(chance = 40).copy(eatingOut = true)
+        assertEquals("Likely about 10. 4 in 10 times under 10 (rough guess). Enjoy it, the 3 h check follows.", coachLine(out, false, true))
+        assertEquals("Keeping it. Likely about 10.", coachLine(out, true, false))
+        assertEquals("Likely about 10. 6 in 10 times under 10.", coachLine(view(), false, false))
+    }
 }
