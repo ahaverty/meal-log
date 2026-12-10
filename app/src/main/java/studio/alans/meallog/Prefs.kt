@@ -66,6 +66,9 @@ class Prefs(c: Context) {
         return if (at > 0 && now - at < 3 * 3600_000L && lastBolusCarbs >= minCarbs && loggedBolus != at) at else 0
     }
 
+    /** The test run under way or just done (TestRun JSON), so the test banner outlives the plan. */
+    var testRun: String get() = str("test_run"); set(v) = p.edit().putString("test_run", v).apply()
+
     /** The last plan (JSON from the server, plus what was asked), kept for 3 h. */
     var planJson: String get() = str("plan_json"); set(v) = p.edit().putString("plan_json", v).apply()
     var planAt: Long

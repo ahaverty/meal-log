@@ -307,6 +307,11 @@ class Api(c: Context) {
     /** Test days: skip this meal's run ("run") or the whole day ("day"), or stop the test (after his confirm). */
     suspend fun testDaySkip(scope: String, experimentId: Int, date: String?): JSONObject =
         call(post("/test-day/skip", JSONObject().put("scope", scope).put("experiment_id", experimentId).put("date", date)))
+    /** Today's tests (the Glucose MCP's /api/test-day, proxied): the Plan page's "Start test meal" card. */
+    suspend fun testDayToday(): JSONObject = call(req("/test-day").build())
+    /** "Note something about this run": a Nightscout note tagged #<meal>-test. */
+    suspend fun testDayNote(text: String, label: String, meal: String): JSONObject =
+        call(post("/test-day/note", JSONObject().put("text", text).put("label", label).put("meal", meal)))
     suspend fun testDayStop(experimentId: Int): JSONObject =
         call(post("/test-day/stop", JSONObject().put("experiment_id", experimentId).put("confirm", true)))
 

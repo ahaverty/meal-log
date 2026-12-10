@@ -244,6 +244,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         CareLinesBar()   // Dexcom G7 and pump site life, two slim lines (9 Dec 2026)
         val pl = plan
         EatingOutBanner { go(Page.Out) }
+        TestDayBanner(pl, busy, onStart = { send(it) }, go = go)   // test days by state (10 Dec 2026)
         if (pl == null && !busy) AfterLowCard { go(Page.Hypo) }
         if (pl == null) {
             if (!busy) {
@@ -712,7 +713,6 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
     pl.under10?.let { Under10Card(it) }
-    TestDay.of(pl.testDay)?.let { TestDayCard(it) }
 
     val eat = Api.hhmm(pl.eatAt)
     Surface(shape = RoundedCornerShape(24.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer,
