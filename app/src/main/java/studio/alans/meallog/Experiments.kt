@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -55,13 +57,16 @@ data class Experiment(val id: Int, val name: String, val change: String, val app
                       val running: Boolean, val meals: Int?, val progress: String, val verdict: String?, val why: List<String>,
                       val status: String = if (running) "running" else "done", val settingsTest: Boolean = false,
                       val runs: List<RunLine> = emptyList(), val notCounted: List<String> = emptyList(),
-                      val rules: String = "", val context: String = "", val say: String = "") {
+                      val rules: String = "", val context: String = "", val say: String = "",
+                      val learning: Learning? = null) {
     /** "Better", "No clear change yet"... the word to show. */
     val verdictWord: String get() = when (verdict?.lowercase()) {
         null, "", "null", "too early", "not enough meals yet", "no clean tests" ->
             if (running) "Running" else if (status == "queued") "Queued" else if (status == "stopped") "Stopped" else "No verdict"
         else -> verdict.replaceFirstChar { it.uppercase() }.replace("_", " ")
     }
+    /** A server learning card (meal timing, stay under 10 coach): no before/after comparison to fetch. */
+    val learningKind: Boolean get() = verdict == "learning"
     /** A run is still waiting: the card asks again every few minutes while it's open. */
     val waiting: Boolean get() = running && runs.any { it.pending }
 
@@ -74,7 +79,54 @@ data class Experiment(val id: Int, val name: String, val change: String, val app
             j.optString("status").ifBlank { "done" }, j.optString("kind") == "settings_test",
             RunLine.list(j.optJSONArray("runs")), j.optJSONArray("not_counted").strings(),
             j.optString("rules").takeIf { it != "null" }.orEmpty(), j.optString("context").takeIf { it != "null" }.orEmpty(),
-            j.optString("say").takeIf { it != "null" }.orEmpty())
+            j.optString("say").takeIf { it != "null" }.orEmpty(),
+            j.optJSONObject("learning")?.let(Learning::of))
+    }
+}
+
+/** One recent meal on the Meal timing learning card. suggested is set when the table and the learned timing agree,
+ *  else table and learned both are. Pure (tests). */
+data class LearningMeal(val day: String, val name: String, val suggested: String?, val table: String?, val learned: String?,
+                        val you: String?, val roseMin: Int?, val expectedMin: Int?, val peak: Double?, val low: Double?,
+                        val past: Boolean, val closer: String) {
+    /** "Suggested 20 min after · you 30 min after" or "Table 20 min after · learned 23 min after · you at the first bite". */
+    val timing: String get() = listOfNotNull(
+        suggested?.let { "Suggested $it" }, table?.let { "Table $it" }, learned?.let { "learned $it" }, you?.let { "you $it" })
+        .joinToString(" · ").replaceFirstChar { it.uppercase() }
+    /** "Rose after 38 min (expected ~18) · peak 8.9 · low 5.9". */
+    val outcome: String get() = listOfNotNull(
+        roseMin?.let { "Rose after $it min" + (expectedMin?.let { e -> " (expected ~$e)" } ?: "") },
+        peak?.let { "peak %.1f".format(it) }, low?.let { "low %.1f".format(it) }).joinToString(" · ")
+
+    companion object {
+        private fun JSONObject.s(k: String) = optString(k).takeIf { has(k) && !isNull(k) && it.isNotBlank() }
+        private fun JSONObject.i(k: String) = if (has(k) && !isNull(k)) optInt(k) else null
+        private fun JSONObject.d(k: String) = if (has(k) && !isNull(k)) optDouble(k).takeIf { !it.isNaN() } else null
+        fun of(j: JSONObject) = LearningMeal(j.optString("day"), j.optString("name"), j.s("suggested"), j.s("table"),
+            j.s("learned"), j.s("you"), j.i("rose_min"), j.i("expected_min"), j.d("peak"), j.d("low"),
+            j.optBoolean("past"), j.optString("closer", "same"))
+    }
+}
+
+data class LearningFood(val name: String, val risesMin: Int, val usualMin: Int, val meals: Int, val sure: String)
+
+/** The Meal timing learning card as the server sends it (absorption.learning, 10 Dec 2026). Pure (tests). */
+data class Learning(val headline: String, val status: String, val pastOnly: Boolean, val meals: List<LearningMeal>,
+                    val foods: List<LearningFood>, val skipped: List<String>, val used: Int, val skippedN: Int,
+                    val updated: String?) {
+    /** "Learned from 120 meals, 29 unusual ones skipped · updated 14:09". */
+    val footer: String get() = listOfNotNull("Learned from $used meals" + (if (skippedN > 0) ", $skippedN unusual ones skipped" else ""),
+        updated?.takeIf { it.length >= 16 }?.let { "updated ${shortDate(it)} ${it.substring(11, 16)}" }).joinToString(" · ")
+
+    companion object {
+        fun of(j: JSONObject) = Learning(j.optString("headline"), j.optString("status"), j.optBoolean("past_only"),
+            j.optJSONArray("meals").objects().map(LearningMeal::of),
+            j.optJSONArray("foods").objects().map { LearningFood(it.optString("name"), it.optInt("rises_min"),
+                it.optInt("usual_min"), it.optInt("meals"), it.optString("sure")) },
+            j.optJSONArray("skipped").objects().map { o ->
+                "${o.optString("day")} ${o.optString("name")}: ${o.optString("why")}" +
+                    (o.optString("you_said").takeIf { it.isNotBlank() && it != "null" }?.let { ", you said: $it" } ?: "") },
+            j.optInt("used"), j.optInt("skipped_n"), j.optString("updated").takeIf { it.isNotBlank() && it != "null" })
     }
 }
 
@@ -124,9 +176,14 @@ fun ExperimentsScreen() {
         if (xs != null && xs.isEmpty()) Text("No experiments yet. Ask Claude to start one, or tap Start on the Sunday note.",
             style = MaterialTheme.typography.bodyLarge)
         xs?.forEach { x ->
+            val l = x.learning
+            if (l != null) {
+                LearningCard(x.name, l, open == x.id) { open = if (open == x.id) null else x.id }
+                return@forEach
+            }
             Surface(onClick = {
                 open = if (open == x.id) null else x.id
-                if (open == x.id && x.id !in detail) scope.launch {
+                if (open == x.id && x.id !in detail && !x.learningKind) scope.launch {
                     runCatching { api.experiment(x.id) }.onSuccess { detail = detail + (x.id to it) }
                 }
             }, shape = RoundedCornerShape(20.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -145,6 +202,7 @@ fun ExperimentsScreen() {
                     if (x.context.isNotBlank()) Text(x.context, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     x.why.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }
                     if (x.settingsTest) TestRuns(x)
+                    if (x.learningKind && x.change.isNotBlank() && open != x.id) MoreLine("Show details")
                     if (open == x.id && x.settingsTest) {
                         if (x.change.isNotBlank()) Text(x.change, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                         Text("A lean is a pattern to discuss with your diabetes team, not a change to make.",
@@ -152,7 +210,8 @@ fun ExperimentsScreen() {
                     } else if (open == x.id) {
                         if (x.change.isNotBlank()) Text(x.change, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                         val d = detail[x.id]
-                        if (d == null) Text("Loading the comparison…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        if (x.learningKind) Unit
+                        else if (d == null) Text("Loading the comparison…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp))
                         else {
                             fun line(label: String, o: JSONObject?) = o?.let {
@@ -205,5 +264,84 @@ fun RunMark(counted: Boolean) {
     Box(Modifier.padding(top = 2.dp).size(16.dp), contentAlignment = Alignment.Center) {
         if (counted) Icon(Icons.Default.Check, "Counted", Modifier.size(16.dp), tint = cs.primary)
         else Box(Modifier.size(11.dp).border(1.5.dp, cs.onSurfaceVariant, CircleShape))
+    }
+}
+
+/** "Show details ⌄": the closed card's hint that it opens. */
+@Composable
+private fun MoreLine(text: String) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * The Meal timing learning card (Experiments review, 10 Dec 2026). Closed: the one answer (is the learned timing
+ * doing better than the table?) and what it does when unsure. Open: recent meals as two short lines each, what it
+ * has learned per food, the meals it skipped, and where the numbers come from.
+ */
+@Composable
+private fun LearningCard(name: String, l: Learning, open: Boolean, toggle: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
+    Surface(onClick = toggle, shape = RoundedCornerShape(20.dp), color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = ty.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Surface(shape = RoundedCornerShape(12.dp), color = cs.surfaceContainerHighest) {
+                    Text("Learning", style = ty.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+            Text(l.headline, style = ty.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+            Text(l.status, style = ty.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            if (!open) {
+                if (l.meals.isNotEmpty() || l.foods.isNotEmpty()) MoreLine("Recent meals and foods")
+                return@Column
+            }
+            if (l.meals.isNotEmpty()) {
+                Section("Recent meals", if (l.pastOnly) "Checked afterwards against your CGM" else null)
+                l.meals.forEach { m ->
+                    Column(Modifier.padding(top = 10.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(m.name, style = ty.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(m.day, style = ty.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                        }
+                        Text(m.timing, style = ty.bodySmall)
+                        Text(m.outcome, style = ty.bodySmall,
+                            color = if ((m.low ?: 9.0) < 4.0) cs.error else if (m.expectedMin != null) cs.tertiary else cs.onSurfaceVariant)
+                    }
+                }
+            }
+            if (l.foods.isNotEmpty()) {
+                Section("By food", "When your glucose starts to rise after the first bite")
+                l.foods.forEach { f ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, style = ty.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${f.meals} meal${if (f.meals == 1) "" else "s"} · ${f.sure}", style = ty.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("${f.risesMin} min", style = ty.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("usual ${f.usualMin}", style = ty.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (l.skipped.isNotEmpty()) {
+                Section("Skipped as unusual", null)
+                l.skipped.forEach { Text(it, style = ty.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+            }
+            Text(l.footer, style = ty.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, sub: String?) {
+    Column(Modifier.padding(top = 18.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
