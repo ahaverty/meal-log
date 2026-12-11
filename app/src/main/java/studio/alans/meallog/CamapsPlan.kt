@@ -46,6 +46,10 @@ data class CamapsStep(
  * words for where it goes (UX review 10 Dec 2026: "Bolus 60 g" next to "Add meal 42 g" read as two meals):
  * "1. Bolus calculator", "2. Add meal › Slowly absorbed meal". Pure (tests).
  */
+/** The planner sent an empty step list and no carbs or reminders: a "nothing to do" plan, not a 0 g bolus. Pure. */
+internal fun nothingToDo(steps: Int, carbs: Double?, slow: Double?, reminders: Int): Boolean =
+    steps == 0 && (carbs ?: 0.0) < 1.0 && (slow ?: 0.0) < 1.0 && reminders == 0
+
 internal fun stepTitle(st: CamapsStep, i: Int, count: Int): String =
     (if (count > 1) "${i + 1}. " else "") + if (st.kind == CamapsStep.Kind.Bolus) "Bolus calculator" else st.label
 
@@ -63,7 +67,9 @@ data class CamapsView(val glucose: String?, val mealType: String?, val steps: Li
                       /** "photo" or "weight of the rice" when that would settle it. */
                       val need: String? = null,
                       /** The code's tap-glucose decision (camaps.glucose_tap.tap), null when unknown. */
-                      val tap: Boolean? = null) {
+                      val tap: Boolean? = null,
+                      /** Nothing to enter or set: 0 g, no Boost or Ease-off, no check (11 Dec 2026, two neat whiskeys). */
+                      val nothing: Boolean = false) {
     val rough: Boolean get() = confidence == "low"
 }
 
@@ -90,6 +96,8 @@ object Camaps {
                 Api.localClocks(j.s("question"), pl.madeAt),
                 j.s("confidence"), range(j), asks(j), j.s("need"),
                 j.optJSONObject("glucose_tap")?.takeIf { it.has("tap") && !it.isNull("tap") }?.optBoolean("tap"))
+            if (arr != null && nothingToDo(steps.size, pl.carbs, pl.slowCarbs, pl.steps.size))
+                return CamapsView(j.s("glucose"), j.s("meal_type"), emptyList(), null, j.s("confidence"), nothing = true)
         }
         return fallback(pl)
     }

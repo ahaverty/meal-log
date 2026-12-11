@@ -712,6 +712,27 @@ private fun Questions(cv: CamapsView, onAnswer: (String) -> Unit, onPhoto: () ->
 }
 
 /**
+ * A plan with nothing to do (11 Dec 2026: two neat whiskeys showed an eating time and "Open CamAPS with this
+ * plan" with nothing in it). One calm card; the why stays under Details.
+ */
+@Composable
+private fun NothingToDo(cv: CamapsView) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(24.dp), color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) {
+            Text("Nothing to do", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text("No bolus, nothing to set in CamAPS, no checks. Your CGM alarms cover the rest.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            cv.glucose?.let {
+                Text("Glucose $it", style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSecondaryContainer.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+/**
  * The plan, calm (Alan, 16 Nov 2026: "it's still overwhelming often"). One accent block: the CamAPS
  * card, with the eating time as its header, the bolus grams as the biggest thing on the page, the
  * other steps as quiet rows and Open CamAPS inside it. Questions sit right under it in a plain
@@ -752,6 +773,7 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     val facts = listOfNotNull(cv.mealType?.let { "$it meal" }, "planned ${Api.hhmm(pl.madeAt)}", Api.irishNote(pl.madeAt))
     Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         modifier = Modifier.padding(top = 2.dp))
+    if (cv.nothing) { NothingToDo(cv); return }
     coach(cv)   // stay under 10 coach: one verdict, the best option, Keep my plan (10 Dec 2026)
 
     val eat = Api.hhmm(pl.eatAt)

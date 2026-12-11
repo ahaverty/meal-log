@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.28.1:** **Quicker plans, and an honest wait time.** Typed meals are planned by a quicker model (photos and menus still get the careful one), and your glucose, insulin and similar meals are gathered before the planner starts, so a new typed meal takes about 25 s instead of about 50 s. "Usually about N s" now comes from how long your own recent plans of that kind took, instead of a fixed 35 s.
+**New in v0.28.2:** **A "Nothing to do" card.** When a plan has nothing to enter or set (two neat whiskeys, a black coffee), the Plan page now says so in one calm card, instead of an eating time and an empty Open CamAPS button. Plain drinks no longer get asked for a brand or label.
+
+**v0.28.1:** **Quicker plans, and an honest wait time.** Typed meals are planned by a quicker model (photos and menus still get the careful one), and your glucose, insulin and similar meals are gathered before the planner starts, so a new typed meal takes about 25 s instead of about 50 s. "Usually about N s" now comes from how long your own recent plans of that kind took, instead of a fixed 35 s.
 
 **v0.28.0:** **The coach for breakfast and snacks, and one way to ask.** The Stay under 10 coach now looks at breakfast and at snacks of 15 g or more too, not only lunch and dinner. It still stays out of a meal that is part of a running settings test (the breakfast carb ratio test, for now) and out of anything at night. The "Can I have this and stay under 10?" chip is gone from the Plan page: every plan already says how likely you are to stay under 10 and what would help, so just plan the meal. You can still ask Friday in the kitchen.
 
