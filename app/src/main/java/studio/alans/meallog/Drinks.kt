@@ -108,7 +108,9 @@ object Drinks {
         if (list.isNotEmpty() && (now - list.maxOf { it.at } > GAP_MS || night(c).optLong("ended", 0) >= list.maxOf { it.at }))
             list = emptyList()
         val before = alcoholCount(list)
-        list = list + Had(UUID.randomUUID().toString(), d, n, now, emptyList(), false)
+        val prior = list
+        val added = Had(UUID.randomUUID().toString(), d, n, now, emptyList(), false)
+        list = list + added
         putHad(c, list) { j ->
             j.put("ended", 0)
             j.put("current", d.json())
@@ -118,7 +120,12 @@ object Drinks {
         HeadingHome.stillOut(c)   // a drink after "heading home": still out, ask again later
         HeadingHome.arm(c)
         flush(c)
+        // CamAPS opens with the number on top, only when there is something to enter or set (11 Dec 2026)
+        if (autoCamaps(c)) Camaps.openSteps(c, d.label, NightModel.camapsFor(prior, added.copy(count = 1), now))
     }
+
+    fun autoCamaps(c: Context): Boolean = prefs(c).getBoolean("drinks_auto_camaps", true)
+    fun setAutoCamaps(c: Context, on: Boolean) { prefs(c).edit().putBoolean("drinks_auto_camaps", on).apply(); version.value++ }
 
     /** The soft drink to suggest: the last soft one he had, else the first soft one in his list. */
     fun softPick(c: Context): Drink? =

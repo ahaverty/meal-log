@@ -58,6 +58,39 @@ object NightModel {
         return if (before >= HALF_FROM_G && d.carbs >= 1) (d.carbs / 2).roundToInt() else d.carbs.roundToInt()
     }
 
+    /**
+     * What to do in CamAPS for the drink just added (11 Dec 2026, "auto help in CamAPS"): the grams for the
+     * bolus calculator, and Ease-off when this is the drink that starts it. Empty = nothing to do, CamAPS
+     * stays shut. A catch-up tap (several at once) only enters this drink's grams: the earlier ones are drunk.
+     */
+    fun camapsFor(before: List<Had>, added: Had, now: Long): List<CamapsStep> {
+        val out = mutableListOf<CamapsStep>()
+        val enter = enterFor(added.drink, before, now)
+        val half = !added.drink.soft && enter < added.drink.carbs.roundToInt()
+        if (enter >= 1) out += CamapsStep(CamapsStep.Kind.Bolus, "Bolus", "$enter g", null,
+            added.drink.label + if (half) " · half its carbs" else "")
+        val was = of(before, now)
+        val after = of(before + added, now)
+        if (was.easeStart == null && after.easeStart != null && after.easeEnd != null)
+            out += CamapsStep(CamapsStep.Kind.Mode, "Ease-off", "now to ${Api.hhmm(after.easeEnd)}", null, null)
+        return out
+    }
+
+    /** The Drinks tab in a pub: a few words, no sentences. First = the big line. */
+    fun short(n: Night, now: Long): List<String> {
+        val out = mutableListOf<String>()
+        n.rows.lastOrNull()?.let { r -> out += if (r.enterG <= 0) "${r.label}: nothing to enter" else "${r.label}: ${r.enterG} g" + if (r.half) " (half)" else "" }
+        when {
+            n.alcoholG <= 0 -> {}
+            n.light -> out += "No Ease-off needed"
+            n.easeStart != null && n.easeEnd != null -> out += "Ease-off till ${Api.hhmm(n.easeEnd)}"
+            else -> out += "Ease-off at 3rd pint or 1st whiskey"
+        }
+        if (n.halfNow) out += "Beer: half carbs now"
+        if (n.alcoholG > 0 && n.clearAt != null && n.clearAt > now) out += "${n.units} units · clear ${Api.hhmm(n.clearAt)}"
+        return out
+    }
+
     /** The card's lines, most important first. */
     fun lines(n: Night, now: Long): List<String> {
         val out = mutableListOf<String>()

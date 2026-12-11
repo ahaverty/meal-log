@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.29.1:** The Heading home card goes once the night is over (it was still showing last night's at 11:00 the next day), and undoing a drink takes its heading-home plan and checks with it. With no signal it now works out the same plan on the phone as the server would: Ease-off until the alcohol clears, nothing for a light night, overnight checks at least 40 min apart.
+**New in v0.30.0:** **Drinks for the pub.** Tap a drink and CamAPS opens with the number on top ("16 g", and "Ease-off now to 05:50" on the drink that starts it). Whiskey or a 0 g drink opens nothing. Turn it off with "Open CamAPS with each drink" on the Drinks tab. The Drinks and Heading home cards are a few words each; the reasons sit behind "Why".
+
+**v0.29.1:** The Heading home card goes once the night is over (it was still showing last night's at 11:00 the next day), and undoing a drink takes its heading-home plan and checks with it. With no signal it now works out the same plan on the phone as the server would: Ease-off until the alcohol clears, nothing for a light night, overnight checks at least 40 min apart.
 
 **v0.29.0:** **Drinks nights, planned as you go.** The Drinks tab now has whiskey, red and white wine and a Smithwick's pint alongside your usual drinks. A "For CamAPS" card tells you what to enter for each drink: a pint's carbs in full at the first sip, half its carbs once you're past about 40 g of alcohol (your 3rd pint), and nothing for whiskey. It also says when to start Ease-off (about the 3rd pint or your first whiskey) and runs it until the alcohol should be cleared, at about 8 g an hour. Heading home gives the same end time, plus a morning check when the alcohol clears: still above 10, Boost for 2 h; under 6, keep Ease-off 1 h more.
 

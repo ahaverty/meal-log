@@ -194,6 +194,18 @@ object Camaps {
      * Opens CamAPS with the plan floating on top. Returns a reason when it can't: no permission to
      * draw over other apps (Settings opens on the right page) or CamAPS isn't installed.
      */
+    /** A drink: opens CamAPS with just these steps floating on top. Silent (returns false) without the
+     *  overlay permission: no Settings page pops up in a pub; the Drinks tab shows the number anyway. */
+    fun openSteps(c: Context, title: String, steps: List<CamapsStep>): Boolean {
+        val pkg = installed(c) ?: return false
+        if (steps.isEmpty() || !Settings.canDrawOverlays(c)) return false
+        PlanOverlay.show(c.applicationContext, title, CamapsView(null, null, steps, null))
+        if (steps.any { it.kind == CamapsStep.Kind.Bolus })
+            c.sendBroadcast(Intent("studio.alans.fxwatcher.action.OPEN_BOLUS_TAB").setPackage("studio.alans.fxwatcher"))
+        c.startActivity(c.packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true
+    }
+
     fun openWithOverlay(c: Context, pl: Plan): String? {
         val pkg = installed(c) ?: return "CamAPS FX isn't installed"
         if (!Settings.canDrawOverlays(c)) {

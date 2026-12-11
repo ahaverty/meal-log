@@ -112,17 +112,16 @@ fun DrinksScreen() {
             color = when { alcohol > limit -> cs.error; alcohol == limit -> Soft; else -> cs.onSurfaceVariant },
             fontWeight = if (alcohol >= limit) FontWeight.SemiBold else FontWeight.Normal)
 
-        // Tonight's plan: what to enter for the last drink, Ease-off, when the alcohol clears (11 Dec 2026)
+        // Tonight in a few words: the last drink's grams, Ease-off, clear time (11 Dec 2026)
         if (had.any { !it.drink.soft }) {
-            val night = NightModel.of(had, now)
+            val lines = NightModel.short(NightModel.of(had, now), now)
             Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("For CamAPS", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-                    NightModel.lines(night, now).forEachIndexed { i, l ->
-                        Text(l, style = if (i == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    lines.forEachIndexed { i, l ->
+                        Text(l, style = if (i == 0) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
                             fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.padding(top = if (i == 0) 4.dp else 6.dp))
+                            color = if (i == 0) cs.onSurface else cs.onSurfaceVariant)
                     }
                 }
             }
@@ -204,13 +203,17 @@ fun DrinksScreen() {
             IconButton(onClick = { Drinks.setLimit(c, limit - 1) }) { Icon(painterResource(R.drawable.ic_minus), "One fewer") }
             IconButton(onClick = { Drinks.setLimit(c, limit + 1) }) { Text("+", fontSize = 22.sp) }
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Open CamAPS with each drink", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = Drinks.autoCamaps(c), onCheckedChange = { Drinks.setAutoCamaps(c, it) })
+        }
         if (had.isNotEmpty() && active) {
             OutlinedButton(onClick = { HeadingHome.trigger(c, "tapped", notify = false); Drinks.end(c) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Text("Heading home")
             }
-            Text(if (HeadingHome.canSense(c)) "If you forget, it asks by itself once you've been walking or in a car for a few minutes, or 2 h after your last drink."
-                else "It asks by itself 2 h after your last drink. Allow Physical activity in the app's settings and it notices you walking or in a car home too.",
+            Text(if (HeadingHome.canSense(c)) "Forget, and it asks when you head off or 2 h after your last drink."
+                else "Forget, and it asks 2 h after your last drink.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
     }
@@ -267,39 +270,41 @@ private fun Glass(filled: Boolean, soft: Boolean, n: Int, last: Boolean, onClick
     }
 }
 
-/** Heading home: what to do before bed, why (from his past nights), and the checks that are set. */
+/** Heading home: a few words per step (11 Dec 2026: no reading in the pub), the reasons behind "Why". */
 @Composable
 private fun HomeCard(plan: org.json.JSONObject) {
     val c = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    var why by remember { mutableStateOf(false) }
+    val steps = plan.optJSONArray("steps").objects()
     Surface(shape = RoundedCornerShape(20.dp), color = cs.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("Heading home", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(plan.optString("summary"), style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer.copy(alpha = 0.8f))
-            plan.optJSONArray("steps").objects().forEachIndexed { i, st ->
-                Row(Modifier.padding(top = 10.dp)) {
-                    Text("${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(22.dp))
-                    Column {
-                        Text(st.optString("do"), style = MaterialTheme.typography.labelLarge, color = cs.primary)
-                        Text(st.optString("text"), style = MaterialTheme.typography.bodyLarge)
-                    }
+            steps.forEach { st ->
+                Text(st.optString("short").ifBlank { st.optString("text") }, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+            if (plan.optJSONArray("checks").objects().isNotEmpty())
+                Text("Night checks set, quiet unless dropping", style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSecondaryContainer.copy(alpha = 0.8f), modifier = Modifier.padding(top = 8.dp))
+            if (why) {
+                Text(plan.optString("summary"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                steps.forEach { Text(it.optString("text"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+                plan.optJSONArray("why").strings().forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            val checks = plan.optJSONArray("checks").objects()
-            val at = plan.optLong("at", System.currentTimeMillis())
-            if (checks.isNotEmpty()) {
-                Text("Glucose checks set for " + checks.joinToString(", ") { Api.hhmm(at + it.optInt("in_min") * 60_000L) } +
-                    ". They only ring if you're under 5 and falling.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-            }
-            plan.optJSONArray("why").strings().forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer.copy(alpha = 0.8f),
-                    modifier = Modifier.padding(top = 6.dp))
-            }
-            Camaps.installed(c)?.let { pkg ->
-                Button(onClick = { c.startActivity(c.packageManager.getLaunchIntentForPackage(pkg)!!) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Open CamAPS") }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val todo = steps.mapNotNull { it.optJSONObject("camaps") }.map {
+                    CamapsStep(if (it.optString("label").startsWith("Add meal")) CamapsStep.Kind.AddMeal else CamapsStep.Kind.Mode,
+                        it.optString("label"), it.optString("value"), null, null)
+                }
+                if (Camaps.installed(c) != null) Button(onClick = {
+                    if (!Camaps.openSteps(c, "Heading home", todo))
+                        Camaps.installed(c)?.let { c.startActivity(c.packageManager.getLaunchIntentForPackage(it)!!) }
+                }, modifier = Modifier.weight(1f)) { Text("Open CamAPS") }
+                TextButton(onClick = { why = !why }) { Text(if (why) "Less" else "Why") }
             }
         }
     }

@@ -175,11 +175,13 @@ object HeadingHome {
         val amount = "About ${n.units} units"
         when {
             n.light && drinks > 0 -> steps.put(JSONObject().put("do", "Nothing").put("text",
-                "$amount (light): no Ease-off needed. If you walk home or dance, set it for 4 h from bed."))
+                "$amount (light): no Ease-off needed. If you walk home or dance, set it for 4 h from bed.").put("short", "Nothing to set"))
             n.easeEnd != null -> steps.put(JSONObject().put("do", "Ease-off").put("text",
-                "$amount: Ease-off on until ${Api.hhmm(n.easeEnd)}, when the alcohol should be cleared."))
+                "$amount: Ease-off on until ${Api.hhmm(n.easeEnd)}, when the alcohol should be cleared.")
+                .put("short", "Ease-off till ${Api.hhmm(n.easeEnd)}")
+                .put("camaps", JSONObject().put("label", "Ease-off").put("value", "end ${Api.hhmm(n.easeEnd)}")))
         }
-        if (drinks > 0) steps.put(JSONObject().put("do", "No Boost").put("text", "No Boost tonight, even if you're high at bed."))
+        if (drinks > 0) steps.put(JSONObject().put("do", "No Boost").put("text", "No Boost tonight, even if you're high at bed.").put("short", "No Boost tonight"))
         val since = (now - (had.maxOfOrNull { it.at } ?: now)) / 60_000L
         val checks = JSONArray()
         val seen = mutableListOf<Int>()
@@ -210,14 +212,14 @@ object HeadingHome {
             nm.createNotificationChannel(NotificationChannel(CH, "Heading home after drinks", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Once a night: what to set before bed after drinks. One sound, no nagging." })
         }
-        val steps = plan.optJSONArray("steps").objects().map { it.optString("text") }
+        val steps = plan.optJSONArray("steps").objects().map { it.optString("short").ifBlank { it.optString("text") } }
         val title = when (why) { "late" -> "No drink for 2 h. Heading home?"; else -> "Heading home?" }
         val open = PendingIntent.getActivity(c, 7101, Intent(Intent.ACTION_VIEW, Uri.parse("meallog://drinks"), c, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title).setContentText(steps.firstOrNull() ?: plan.optString("summary"))
-            .setStyle(NotificationCompat.BigTextStyle().bigText((steps + "Overnight glucose checks are set (they only ring if you're dropping).").joinToString("\n")))
+            .setStyle(NotificationCompat.BigTextStyle().bigText((steps + "Night checks set (quiet unless dropping)").joinToString("\n")))
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setTimeoutAfter(3 * 3600_000L)
             .addAction(0, "Not yet", pi(c, ACT_NOT_YET))
             .build()
