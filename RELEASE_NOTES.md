@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.30.0:** **Drinks for the pub.** Tap a drink and CamAPS opens with the number on top ("16 g", and "Ease-off now to 05:50" on the drink that starts it). Whiskey or a 0 g drink opens nothing. Turn it off with "Open CamAPS with each drink" on the Drinks tab. The Drinks and Heading home cards are a few words each; the reasons sit behind "Why".
+**New in v0.30.1:** Drinks go into CamAPS for you, the way meals do: tap a pint and FX Watcher's "Run in CamAPS?" comes up. Tap Run and it types the grams into the bolus calculator (and sets Ease-off on the drink that starts it), stopping for you to tap Next and Deliver. Heading home's "Set in CamAPS" sets Ease-off to the clear time (6 h at most). Without FX Watcher, CamAPS opens with the numbers on top as before.
+
+**v0.30.0:** **Drinks for the pub.** Tap a drink and CamAPS opens with the number on top ("16 g", and "Ease-off now to 05:50" on the drink that starts it). Whiskey or a 0 g drink opens nothing. Turn it off with "Open CamAPS with each drink" on the Drinks tab. The Drinks and Heading home cards are a few words each; the reasons sit behind "Why".
 
 **v0.29.1:** The Heading home card goes once the night is over (it was still showing last night's at 11:00 the next day), and undoing a drink takes its heading-home plan and checks with it. With no signal it now works out the same plan on the phone as the server would: Ease-off until the alcohol clears, nothing for a light night, overnight checks at least 40 min apart.
 

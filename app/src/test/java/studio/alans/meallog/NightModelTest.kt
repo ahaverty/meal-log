@@ -50,7 +50,12 @@ class NightModelTest {
         val two = listOf(p1, had(guinness, min(45)))
         val s3 = NightModel.camapsFor(two, had(guinness, min(90)), min(90))
         assertEquals(listOf(CamapsStep.Kind.Bolus, CamapsStep.Kind.Mode), s3.map { it.kind })
-        assertTrue(s3[1].value.startsWith("now to "))
+        assertTrue(s3[1].value.startsWith("until "))
+        // FX Watcher runs it like a meal: Ease-off first, then the grams in the calculator
+        val r = FxRunPlan.build(CamapsView(null, null, s3, null),
+            java.util.Calendar.getInstance().apply { timeInMillis = min(90) }.let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }, "k")
+        assertTrue(r.steps.matches(Regex("""EASE:\d+;MEAL:16""")))
+        assertTrue(r.notIncluded.isEmpty())
         // 4th pint: half, and Ease-off is already on, so only the grams
         val s4 = NightModel.camapsFor(two + had(guinness, min(90)), had(guinness, min(135)), min(135))
         assertEquals(listOf("8 g"), s4.map { it.value })
@@ -63,5 +68,11 @@ class NightModelTest {
         val lines = NightModel.short(NightModel.of(h, min(135)), min(135))
         assertEquals("Guinness: 8 g (half)", lines[0])
         assertTrue(lines.all { it.length <= 36 })
+    }
+
+    @Test fun easeOffCappedAtSixHours() {
+        val st = NightModel.easeStep(min(600), min(0))
+        assertEquals("until " + Api.hhmm(min(360)), st.value)
+        assertTrue(st.sub!!.contains("6 h"))
     }
 }

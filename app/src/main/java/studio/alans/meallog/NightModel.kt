@@ -72,8 +72,29 @@ object NightModel {
         val was = of(before, now)
         val after = of(before + added, now)
         if (was.easeStart == null && after.easeStart != null && after.easeEnd != null)
-            out += CamapsStep(CamapsStep.Kind.Mode, "Ease-off", "now to ${Api.hhmm(after.easeEnd)}", null, null)
+            out += easeStep(after.easeEnd, now)
         return out
+    }
+
+    /** Ease-off from now to [end], at most 6 h (the most FX Watcher will set); "until HH:MM" so FX Watcher runs it. */
+    fun easeStep(end: Long, now: Long): CamapsStep =
+        CamapsStep(CamapsStep.Kind.Mode, "Ease-off", "until ${Api.hhmm(minOf(end, now + EASE_MAX_MS))}", null,
+            if (end > now + EASE_MAX_MS) "6 h for now, the rest at Heading home" else null)
+
+    const val EASE_MAX_MS = 6 * 3600_000L
+
+    /**
+     * Into CamAPS for him, the way meals go (11 Dec 2026, "we do this for meals already"): FX Watcher's
+     * "Run in CamAPS?" screen, one tap on Run, then it sets Ease-off and types the grams, stopping on the bolus
+     * calculator for Next and Deliver. No FX Watcher: CamAPS opens with the numbers on top instead.
+     */
+    fun run(c: android.content.Context, title: String, steps: List<CamapsStep>, key: String) {
+        if (steps.isEmpty()) return
+        val cal = java.util.Calendar.getInstance()
+        val r = FxRunPlan.build(CamapsView(null, null, steps, null),
+            cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE), key)
+        if (r.hasSteps && FxRunPlan.open(c, r) == null) return
+        Camaps.openSteps(c, title, steps)
     }
 
     /** The Drinks tab in a pub: a few words, no sentences. First = the big line. */

@@ -296,14 +296,12 @@ private fun HomeCard(plan: org.json.JSONObject) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                val todo = steps.mapNotNull { it.optJSONObject("camaps") }.map {
-                    CamapsStep(if (it.optString("label").startsWith("Add meal")) CamapsStep.Kind.AddMeal else CamapsStep.Kind.Mode,
-                        it.optString("label"), it.optString("value"), null, null)
-                }
+                // Ease-off to the clear time (FX Watcher replaces the one running); a bedtime snack as Hypo treatment
+                val todo = HeadingHome.camapsSteps(plan, System.currentTimeMillis())
                 if (Camaps.installed(c) != null) Button(onClick = {
-                    if (!Camaps.openSteps(c, "Heading home", todo))
-                        Camaps.installed(c)?.let { c.startActivity(c.packageManager.getLaunchIntentForPackage(it)!!) }
-                }, modifier = Modifier.weight(1f)) { Text("Open CamAPS") }
+                    if (todo.isEmpty()) Camaps.installed(c)?.let { c.startActivity(c.packageManager.getLaunchIntentForPackage(it)!!) }
+                    else NightModel.run(c, "Heading home", todo, "home-" + plan.optLong("at"))
+                }, modifier = Modifier.weight(1f)) { Text(if (todo.isEmpty()) "Open CamAPS" else "Set in CamAPS") }
                 TextButton(onClick = { why = !why }) { Text(if (why) "Less" else "Why") }
             }
         }

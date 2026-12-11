@@ -121,7 +121,7 @@ object Drinks {
         HeadingHome.arm(c)
         flush(c)
         // CamAPS opens with the number on top, only when there is something to enter or set (11 Dec 2026)
-        if (autoCamaps(c)) Camaps.openSteps(c, d.label, NightModel.camapsFor(prior, added.copy(count = 1), now))
+        if (autoCamaps(c)) NightModel.run(c, d.label, NightModel.camapsFor(prior, added.copy(count = 1), now), "drink-" + added.id)
     }
 
     fun autoCamaps(c: Context): Boolean = prefs(c).getBoolean("drinks_auto_camaps", true)

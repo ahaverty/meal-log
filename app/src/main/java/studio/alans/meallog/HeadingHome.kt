@@ -164,6 +164,21 @@ object HeadingHome {
         }
     }
 
+    /** The plan's CamAPS steps: Ease-off from now to its end (capped at 6 h), or 4 h from bed. */
+    internal fun camapsSteps(plan: JSONObject, now: Long): List<CamapsStep> =
+        plan.optJSONArray("steps").objects().mapNotNull { it.optJSONObject("camaps") }.mapNotNull { cj ->
+            val v = cj.optString("value")
+            when {
+                cj.optString("label") == "Ease-off" && v == "4 h from bed" -> NightModel.easeStep(now + 4 * 3600_000L, now)
+                cj.optString("label") == "Ease-off" -> Regex("""(\d{1,2}):(\d{2})""").find(v)?.let { m ->
+                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = now
+                        set(java.util.Calendar.HOUR_OF_DAY, m.groupValues[1].toInt()); set(java.util.Calendar.MINUTE, m.groupValues[2].toInt())
+                        set(java.util.Calendar.SECOND, 0); if (timeInMillis <= now) add(java.util.Calendar.DAY_OF_MONTH, 1) }
+                    if (cal.timeInMillis - now >= 15 * 60_000L) NightModel.easeStep(cal.timeInMillis, now) else null }
+                else -> null   // the snack is a hypo treatment: he picks what he eats, entered by hand
+            }
+        }
+
     /** No signal: the same rules as the server, from the drinks on the phone (NightModel). */
     internal fun fallback(c: Context, err: String?, now: Long = System.currentTimeMillis()): JSONObject =
         fallbackFor(Drinks.had(c), now, err)
