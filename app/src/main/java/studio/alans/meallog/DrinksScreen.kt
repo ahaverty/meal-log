@@ -112,6 +112,22 @@ fun DrinksScreen() {
             color = when { alcohol > limit -> cs.error; alcohol == limit -> Soft; else -> cs.onSurfaceVariant },
             fontWeight = if (alcohol >= limit) FontWeight.SemiBold else FontWeight.Normal)
 
+        // Tonight's plan: what to enter for the last drink, Ease-off, when the alcohol clears (11 Dec 2026)
+        if (had.any { !it.drink.soft }) {
+            val night = NightModel.of(had, now)
+            Surface(shape = RoundedCornerShape(18.dp), color = cs.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("For CamAPS", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    NightModel.lines(night, now).forEachIndexed { i, l ->
+                        Text(l, style = if (i == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(top = if (i == 0) 4.dp else 6.dp))
+                    }
+                }
+            }
+        }
+
         // The glasses: filled = had (amber beer, blue soft), outlined = the plan still to come.
         val slots = maxOf(limit + 2, glasses.size + 1)
         FlowRow(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -138,8 +154,13 @@ fun DrinksScreen() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text((if (had.isEmpty()) "+1 " else "Another ") + current.label, style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold)
-                    Text("${current.carbs.toInt()} g carbs" + if (current.alcoholG > 0) "" else " · no alcohol",
-                        style = MaterialTheme.typography.bodySmall)
+                    val enter = NightModel.enterFor(current, had, now)
+                    Text(when {
+                        current.alcoholG <= 0 -> "${current.carbs.toInt()} g carbs · no alcohol"
+                        enter <= 0 -> "0 g carbs · nothing to enter"
+                        enter < current.carbs.toInt() -> "enter $enter g (half its ${current.carbs.toInt()} g)"
+                        else -> "enter $enter g at the first sip"
+                    }, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -159,7 +180,7 @@ fun DrinksScreen() {
 
         // Pick a different drink: one tap logs it and it becomes the repeat. Once he's at his plan,
         // the soft ones come first.
-        val alc = cat.filter { !it.soft }.take(5)
+        val alc = cat.filter { !it.soft }.take(10)   // his usual ones, then whiskey and wine (11 Dec 2026)
         val soft = cat.filter { it.soft }
         @Composable fun alcRow() {
             if (alc.isEmpty()) return

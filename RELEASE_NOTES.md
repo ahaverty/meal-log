@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.28.2:** **A "Nothing to do" card.** When a plan has nothing to enter or set (two neat whiskeys, a black coffee), the Plan page now says so in one calm card, instead of an eating time and an empty Open CamAPS button. Plain drinks no longer get asked for a brand or label.
+**New in v0.29.0:** **Drinks nights, planned as you go.** The Drinks tab now has whiskey, red and white wine and a Smithwick's pint alongside your usual drinks. A "For CamAPS" card tells you what to enter for each drink: a pint's carbs in full at the first sip, half its carbs once you're past about 40 g of alcohol (your 3rd pint), and nothing for whiskey. It also says when to start Ease-off (about the 3rd pint or your first whiskey) and runs it until the alcohol should be cleared, at about 8 g an hour. Heading home gives the same end time, plus a morning check when the alcohol clears: still above 10, Boost for 2 h; under 6, keep Ease-off 1 h more.
+
+**v0.28.2:** **A "Nothing to do" card.** When a plan has nothing to enter or set (two neat whiskeys, a black coffee), the Plan page now says so in one calm card, instead of an eating time and an empty Open CamAPS button. Plain drinks no longer get asked for a brand or label.
 
 **v0.28.1:** **Quicker plans, and an honest wait time.** Typed meals are planned by a quicker model (photos and menus still get the careful one), and your glucose, insulin and similar meals are gathered before the planner starts, so a new typed meal takes about 25 s instead of about 50 s. "Usually about N s" now comes from how long your own recent plans of that kind took, instead of a fixed 35 s.
 
