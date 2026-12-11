@@ -116,7 +116,17 @@ object HeadingHome {
 
     /** The plan for tonight, if one was made since the last drink. */
     fun plan(c: Context): JSONObject? = runCatching { JSONObject(p(c).getString("home_plan", "") ?: "") }.getOrNull()
-        ?.takeIf { asked(c) }
+        ?.takeIf { asked(c) && System.currentTimeMillis() < shownUntil(it) }
+
+    /** The card goes once the night is over (11 Dec 2026: last night's card was still up at 11:00): an hour
+     *  after the alcohol clears, at least 6 h after the ask, never more than 12 h. */
+    internal fun shownUntil(plan: JSONObject): Long {
+        val at = plan.optLong("at", 0)
+        val clear = plan.optString("clear_at").takeIf { it.length >= 16 && it != "null" }?.let {
+            runCatching { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).apply { timeZone = Api.HOME_TZ }
+                .parse(it.take(16))!!.time }.getOrNull() } ?: 0L
+        return minOf(at + 12 * 3600_000L, maxOf(at + 6 * 3600_000L, clear + 3600_000L))
+    }
 
     /** A drink was logged: he's still out. The overnight checks go; it can ask again later. */
     fun stillOut(c: Context) {
@@ -154,20 +164,44 @@ object HeadingHome {
         }
     }
 
-    /** No signal: the planner's standing rules from the count on the phone. */
-    private fun fallback(c: Context, err: String?): JSONObject {
-        val n = Drinks.alcoholCount(Drinks.had(c))
+    /** No signal: the same rules as the server, from the drinks on the phone (NightModel). */
+    internal fun fallback(c: Context, err: String?, now: Long = System.currentTimeMillis()): JSONObject =
+        fallbackFor(Drinks.had(c), now, err)
+
+    internal fun fallbackFor(had: List<Had>, now: Long, err: String?): JSONObject {
+        val n = NightModel.of(had, now)
+        val drinks = Drinks.alcoholCount(had)
         val steps = JSONArray()
-        if (n >= 2) steps.put(JSONObject().put("do", "Ease-off").put("text", "Start Ease-off now, for 6 h."))
-        steps.put(JSONObject().put("do", "No Boost").put("text", "No Boost tonight, even if you're high at bed."))
-        val since = (System.currentTimeMillis() - Drinks.lastAt(c)) / 60_000L
-        val checks = JSONArray()
-        listOf(2, 3, 5).map { maxOf(30L, it * 60 - since).toInt() }.distinct().forEach {
-            checks.put(JSONObject().put("in_min", it).put("text", "Check glucose: under 5 and falling after drinks?")
-                .put("if_glucose", JSONObject().put("below", 5).put("trend", "falling")))
+        val amount = "About ${n.units} units"
+        when {
+            n.light && drinks > 0 -> steps.put(JSONObject().put("do", "Nothing").put("text",
+                "$amount (light): no Ease-off needed. If you walk home or dance, set it for 4 h from bed."))
+            n.easeEnd != null -> steps.put(JSONObject().put("do", "Ease-off").put("text",
+                "$amount: Ease-off on until ${Api.hhmm(n.easeEnd)}, when the alcohol should be cleared."))
         }
-        return JSONObject().put("summary", "$n drinks tonight").put("steps", steps).put("checks", checks)
-            .put("why", JSONArray().put("No signal, so these are the standing rules (${err ?: "offline"})."))
+        if (drinks > 0) steps.put(JSONObject().put("do", "No Boost").put("text", "No Boost tonight, even if you're high at bed."))
+        val since = (now - (had.maxOfOrNull { it.at } ?: now)) / 60_000L
+        val checks = JSONArray()
+        val seen = mutableListOf<Int>()
+        (if (drinks == 0) emptyList() else if (n.light) listOf(3) else listOf(2, 3, 5)).forEach { h ->
+            val m = maxOf(30L, h * 60 - since).toInt()
+            if (seen.all { kotlin.math.abs(m - it) >= 40 }) {
+                seen += m
+                checks.put(JSONObject().put("in_min", m).put("text", "Check glucose: under 5 and falling after drinks?")
+                    .put("if_glucose", JSONObject().put("below", 5).put("trend", "falling")))
+            }
+        }
+        val clear = n.clearAt
+        if (!n.light && clear != null && clear > now + 30 * 60_000L) {
+            val cm = ((clear - now) / 60_000L).toInt()
+            checks.put(JSONObject().put("in_min", cm).put("text", "Alcohol cleared: still above 10? Boost for 2 h (End Ease-off first).")
+                .put("if_glucose", JSONObject().put("above", 10).put("not_trend", "falling")))
+            checks.put(JSONObject().put("in_min", cm).put("text", "Alcohol cleared but under 6: keep Ease-off 1 h more and have breakfast.")
+                .put("if_glucose", JSONObject().put("below", 6)))
+        }
+        return JSONObject().put("summary", "$drinks drinks tonight, about ${n.units} units").put("steps", steps).put("checks", checks)
+            .put("clear_at", clear?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).apply { timeZone = Api.HOME_TZ }.format(java.util.Date(it)) })
+            .put("why", JSONArray().put("No signal, so this is worked out on the phone (${err ?: "offline"})."))
     }
 
     private fun notify(c: Context, plan: JSONObject, why: String) {

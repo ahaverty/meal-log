@@ -129,6 +129,7 @@ object Drinks {
         val list = had(c)
         val last = list.lastOrNull() ?: return
         putHad(c, list.dropLast(1))
+        if (HeadingHome.plan(c) != null || list.size == 1) HeadingHome.stillOut(c)   // the plan was for this drink
         if (last.entryIds.isNotEmpty()) {
             val app = c.applicationContext
             CoroutineScope(Dispatchers.IO).launch { runCatching { Api(app).undo(last.entryIds) } }
