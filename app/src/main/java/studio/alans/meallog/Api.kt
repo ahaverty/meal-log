@@ -212,13 +212,14 @@ class Api(c: Context) {
     /** mode "under10" asks "can I have this and stay under 10?"; course = a course in restaurant mode
      *  (the server records it on the night's session). */
     suspend fun plan(text: String, jpeg: ByteArray?, session: String?, eatInMin: Int?, mode: String? = null,
-                     course: Boolean = false): String {
+                     course: Boolean = false, insulinRefresh: Boolean = false): String {
         // the phone's zone, so the planner knows when he is abroad (it still plans in Irish time)
         val j = JSONObject().put("text", text).put("tz", java.util.TimeZone.getDefault().id)
         if (eatInMin != null) j.put("eat_in_min", eatInMin)
         if (jpeg != null) j.put("image_b64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
         if (session != null) j.put("session", session)
         if (mode != null) j.put("mode", mode)
+        if (insulinRefresh) j.put("insulin_refresh", true)   // FX Watcher is reading CamAPS: wait for it (14 Dec 2026)
         return call(post(if (course) "/out/course" else "/plan", j)).getString("job")
     }
 

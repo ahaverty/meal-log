@@ -169,7 +169,9 @@ object PlanRun {
             try {
                 val api = Api(app)
                 if (s.job == null) {
-                    s = s.copy(job = api.plan(s.text, jpeg, s.session, s.eatIn, s.mode, s.course))
+                    // a new meal: FX Watcher reads CamAPS's chart and active insulin first, if it can (14 Dec 2026)
+                    val refresh = s.session == null && !s.course && s.mode == null && ChartRefresh.request(app)
+                    s = s.copy(job = api.plan(s.text, jpeg, s.session, s.eatIn, s.mode, s.course, refresh))
                     state.value = s; save(app, s)
                 }
                 val pl = poll(api, s) { st, exp -> s = s.copy(stages = st, expected = if (exp > 0) exp else s.expected); state.value = s; PlanService.update(app, s) }
