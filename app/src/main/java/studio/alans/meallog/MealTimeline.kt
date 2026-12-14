@@ -269,14 +269,12 @@ private fun LaneRow(l: MealTimeline.Lane, color: Color, scale: Scale, shift: Int
     val cs = MaterialTheme.colorScheme
     val ink = cs.onSurfaceVariant
     Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(top = 6.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(l.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            val sub = listOfNotNull(l.sub.ifBlank { null }, note).joinToString(" · ")
-            if (sub.isNotBlank()) Text("  $sub", style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-        }
-        Canvas(Modifier.fillMaxWidth().height(16.dp).padding(top = 3.dp)
+        Text(l.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        val sub = listOfNotNull(l.sub.ifBlank { null }, note).joinToString(" · ")
+        if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Canvas(Modifier.fillMaxWidth().height(22.dp).padding(top = 4.dp)
             .semantics { contentDescription = "${l.title}: from ${l.start} to ${l.end} min after the first bite, strongest at ${l.peak}" }) {
             cursor(scale, touch, nowMin, ink)
             val s = (l.start ?: return@Canvas) + shift
@@ -284,24 +282,23 @@ private fun LaneRow(l: MealTimeline.Lane, color: Color, scale: Scale, shift: Int
             val h = size.height
             val x0 = scale.x(s.coerceAtLeast(scale.xMin), size.width, density)
             val x1 = scale.x(e.coerceAtMost(scale.xMax), size.width, density)
-            // soft bar, its strength following the rate; a darker mark at the peak
-            drawRoundRect(color.copy(alpha = 0.22f), Offset(x0, h * 0.2f), Size(max(x1 - x0, 2f), h * 0.6f), CornerRadius(h * 0.3f))
+            // soft bar from start to end, a hill inside it following how fast it goes in, a darker dot at the peak
+            drawRoundRect(color.copy(alpha = 0.2f), Offset(x0, 0f), Size(max(x1 - x0, 2f), h), CornerRadius(h / 2))
             if (l.rate.isNotEmpty()) {
                 val path = Path()
                 var started = false
                 l.rate.forEachIndexed { i, r ->
                     val m = -30 + i * 5 + shift
-                    if (m < s || m > e) return@forEachIndexed
+                    if (m < s || m > e || m < scale.xMin || m > scale.xMax) return@forEachIndexed
                     val x = scale.x(m, size.width, density)
-                    val y = h * 0.8f - (h * 0.6f * r.toFloat())
-                    if (!started) { path.moveTo(x, h * 0.8f); started = true }
-                    path.lineTo(x, y)
+                    if (!started) { path.moveTo(x, h); started = true }
+                    path.lineTo(x, h - h * r.toFloat())
                 }
-                if (started) { path.lineTo(x1, h * 0.8f); path.close(); drawPath(path, color.copy(alpha = 0.35f)) }
+                if (started) { path.lineTo(x1, h); path.close(); drawPath(path, color.copy(alpha = 0.45f)) }
             }
             l.peak?.let { p ->
                 val x = scale.x(p + shift, size.width, density)
-                drawCircle(color, radius = h * 0.32f, center = Offset(x, h * 0.5f))
+                drawCircle(color, radius = h * 0.3f, center = Offset(x, h * 0.5f))
             }
         }
     }
