@@ -64,7 +64,9 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 /** Stay under 10 coach (extras.coach, 10 Dec 2026): forecast, options, chosen/committed. */
                 val coach: JSONObject? = null,
                 /** He tapped Keep my plan: the coach shrinks to one line. */
-                val coachKept: Boolean = false) {
+                val coachKept: Boolean = false,
+                /** The plan timeline (extras.visual, 14 Dec 2026): food and insulin lanes, forecast, why. */
+                val visual: JSONObject? = null) {
     /** When [min] minutes into the plan falls, after any move. */
     fun at(min: Int): Long = madeAt + shiftMs + min * 60_000L
     /** When he planned to start eating. */
@@ -75,7 +77,7 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
             .put("bolus_when", bolusWhen).put("carbs", carbs).put("slow_carbs", slowCarbs).put("summary", summary)
             .put("reminders", JSONArray().apply { steps.forEach { put(it.json()) } })
             .put("camaps", camaps).put("menu", menu).put("test_day", testDay)
-            .put("bolus_why", bolusWhy.ifBlank { null }).put("coach", coach))
+            .put("bolus_why", bolusWhy.ifBlank { null }).put("coach", coach).put("visual", visual))
         .put("eating_out", eatingOut).put("started_at", startedAt).put("coach_kept", coachKept)
 
     companion object {
@@ -95,7 +97,8 @@ data class Plan(val asked: String, val text: String, val session: String?, val e
                 x.optString("bolus_why").takeIf { it != "null" }.orEmpty().trim(),
                 j.optLong("started_at", 0),
                 x.optJSONObject("coach")?.takeIf { it.has("forecast") },
-                j.optBoolean("coach_kept"))
+                j.optBoolean("coach_kept"),
+                x.optJSONObject("visual"))
         }
     }
 }

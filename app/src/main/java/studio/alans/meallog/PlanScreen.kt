@@ -298,6 +298,11 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                     val t = "${what.replaceFirstChar { it.uppercase() }}: "
                     field = TextFieldValue(t, TextRange(t.length))
                     scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
+                },
+                onFix = { t ->
+                    val s = t.replaceFirstChar { it.uppercase() }
+                    field = TextFieldValue(s, TextRange(s.length))
+                    scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
                 })
             Spacer(Modifier.height(12.dp))
         }
@@ -742,7 +747,8 @@ private fun NothingToDo(cv: CamapsView) {
 @Composable
 private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Unit, onAnswer: (String) -> Unit = {},
                        onPhoto: () -> Unit = {}, onWeight: (String) -> Unit = {}, onStarted: () -> Unit = {},
-                       focusBolus: Boolean = false, coach: @Composable (CamapsView) -> Unit = {}) {
+                       focusBolus: Boolean = false, coach: @Composable (CamapsView) -> Unit = {},
+                       onFix: (String) -> Unit = {}) {
     val c = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val cv = remember(pl) { Camaps.view(pl) }
@@ -843,6 +849,11 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     msg?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
             color = cs.error, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+    }
+    // what it understood and when each thing kicks in, collapsed until he opens it (14 Dec 2026)
+    remember(pl.visual) { MealTimeline.of(pl.visual) }?.let { tv ->
+        val gap = if (pl.bolusInMin != null && pl.eatInMin != null) pl.bolusInMin - pl.eatInMin else null
+        TimelineCard(tv, if (pl.startedAt > 0) pl.startedAt else pl.eatAt, gap, onFix)
     }
 
     if (cv.asks.isNotEmpty() || cv.need != null) Questions(cv, onAnswer, onPhoto, onWeight)
