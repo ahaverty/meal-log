@@ -7,7 +7,7 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.31.1:** Opening the planner with the phone locked (the assistant's meal button) now says "Unlock to plan your meal", keeps the screen on for a minute and asks for your unlock, then carries on with what you said. Before, the app opened behind the lock screen and the display went off.
+**New in v0.31.1:** Opening the planner with the phone locked (the assistant's meal button) now says "Unlock to plan your meal", keeps the screen on for a minute and asks for your unlock, then carries on with what you said. Before, the app opened behind the lock screen and the display went off. Coming back from CamAPS's chart with the phone lying flat no longer leaves Meal Log sideways.
 
 **v0.31.0:** **Timeline on the plan.** Under the plan card, tap Timeline to see what the planner understood and when each thing kicks in: one row per food (weight, carbs, carbs per 100 g and where that came from, GI), the insulin, and your glucose so far with the likely range after the meal. Touch it to read a time; tap a food to correct it. It stays open or closed as you left it. The insulin row says how far your insulin is known. With FX Watcher 3.23.0 and its "Read CamAPS's chart when Meal Log plans a meal" on, a new plan first has FX Watcher read CamAPS's chart and active insulin (10 to 20 s).
 

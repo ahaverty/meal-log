@@ -2,7 +2,10 @@ package studio.alans.meallog
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
+import android.view.Surface
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -77,6 +80,15 @@ data class Route(val page: Page, val plan: PlanStart? = null, val install: Boole
                  /** Opened plainly (launcher icon): free to jump to Drinks if a night turns out to be on. */
                  val auto: Boolean = false)
 
+private const val HOLD_MS = 1_500L
+
+/** The fixed orientation that keeps the screen as it is now. Pure. */
+fun heldOrientation(rotation: Int, portrait: Boolean): Int = when {
+    portrait -> if (rotation == Surface.ROTATION_180) ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    rotation == Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+    else -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+}
+
 /**
  * Plan (default), Log and Reminders, Settings behind the gear. meallog:// links and the launcher
  * shortcuts open the right page; with a meal bolus not logged yet, the app opens on Log.
@@ -97,6 +109,24 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         PlanRun.visible(this, true)
         PlanRun.resume(this)
+    }
+
+    // CamAPS's chart is landscape only. With the phone flat Android has no way up to go by, so coming back from it left
+    // this app sideways (15 Dec 2026). Leaving holds the way round it is now; a moment after coming back it lets go,
+    // and the phone turns as usual from there.
+    private val letGo = Runnable { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+
+    override fun onPause() {
+        window.decorView.removeCallbacks(letGo)
+        if (!isInMultiWindowMode) requestedOrientation = heldOrientation(display?.rotation ?: Surface.ROTATION_0,
+            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window.decorView.removeCallbacks(letGo)
+        window.decorView.postDelayed(letGo, HOLD_MS)
     }
 
     override fun onStop() {
