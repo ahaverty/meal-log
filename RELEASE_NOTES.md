@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.31.0:** **Timeline on the plan.** Under the plan card, tap Timeline to see what the planner understood and when each thing kicks in: one row per food (weight, carbs, carbs per 100 g and where that came from, GI), the insulin, and your glucose so far with the likely range after the meal. Touch it to read a time; tap a food to correct it. It stays open or closed as you left it. The insulin row says how far your insulin is known. With FX Watcher 3.23.0 and its "Read CamAPS's chart when Meal Log plans a meal" on, a new plan first has FX Watcher read CamAPS's chart and active insulin (10 to 20 s).
+**New in v0.31.1:** Opening the planner with the phone locked (the assistant's meal button) now says "Unlock to plan your meal", keeps the screen on for a minute and asks for your unlock, then carries on with what you said. Before, the app opened behind the lock screen and the display went off.
+
+**v0.31.0:** **Timeline on the plan.** Under the plan card, tap Timeline to see what the planner understood and when each thing kicks in: one row per food (weight, carbs, carbs per 100 g and where that came from, GI), the insulin, and your glucose so far with the likely range after the meal. Touch it to read a time; tap a food to correct it. It stays open or closed as you left it. The insulin row says how far your insulin is known. With FX Watcher 3.23.0 and its "Read CamAPS's chart when Meal Log plans a meal" on, a new plan first has FX Watcher read CamAPS's chart and active insulin (10 to 20 s).
 
 **v0.30.1:** Drinks go into CamAPS for you, the way meals do: tap a pint and FX Watcher's "Run in CamAPS?" comes up. Tap Run and it types the grams into the bolus calculator (and sets Ease-off on the drink that starts it), stopping for you to tap Next and Deliver. Heading home's "Set in CamAPS" sets Ease-off to the clear time (6 h at most). Without FX Watcher, CamAPS opens with the numbers on top as before.
 

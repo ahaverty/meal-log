@@ -247,7 +247,9 @@ object PlanRun {
             pl.bolusWhen.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "Tap to see it" }
         PlanService.notifyDone(c, title, text)
         val screenOn = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        if (screenOn && Settings.canDrawOverlays(c)) runCatching { c.startActivity(openPlan(c)) }
+        // locked: the note is enough, the app would only open behind the lock screen (15 Dec 2026)
+        val locked = c.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        if (screenOn && !locked && Settings.canDrawOverlays(c)) runCatching { c.startActivity(openPlan(c)) }
             .onFailure { Log.w(TAG, "couldn't open the app", it) }
     }
 

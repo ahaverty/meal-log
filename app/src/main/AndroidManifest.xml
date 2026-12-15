@@ -52,6 +52,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Links come in here first: on a locked phone it asks for the unlock, then opens the page. -->
+        <activity
+            android:name=".LinkActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MealLog.Link">
             <!-- meallog://plan[?text=...&camera=1], //log, //reminders, //remind?min=15, //settings
                  (launcher shortcuts, the assistant overlay, links in replies). -->
             <intent-filter>
@@ -60,7 +71,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="meallog" />
             </intent-filter>
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <provider
