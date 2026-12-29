@@ -222,7 +222,8 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         val r = run ?: return@LaunchedEffect
         val e = r.error ?: return@LaunchedEffect
         error = e
-        if (field.text.isBlank() && r.text.isNotBlank()) field = TextFieldValue(r.text, TextRange(r.text.length))
+        // his ticks and photo are still on the form: putting them in the box too would send them twice
+        if (field.text.isBlank() && picked.isEmpty() && photo == null && r.text.isNotBlank()) field = TextFieldValue(r.text, TextRange(r.text.length))
         PlanRun.dismissError()
     }
 
