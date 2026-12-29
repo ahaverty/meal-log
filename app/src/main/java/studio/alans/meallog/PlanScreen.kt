@@ -190,8 +190,20 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
         }
     }
 
+    // The planner's questions and his own words are one form with one button (Alan, 29 Dec 2026: each button sent
+    // only its own half). Ticks are kept while a reply runs or fails, and go when a new plan answers them.
+    val form = remember(plan) { plan?.takeIf { it.menu == null }?.let { Camaps.view(it) } }
+    var picked by remember(plan?.asked, form?.asks) { mutableStateOf(mapOf<Int, String>()) }
+
+    /** Puts words in the box after anything he has already typed, never over it. */
+    fun prefill(t: String) {
+        val all = listOf(field.text.trimEnd(), t).filter { it.isNotBlank() }.joinToString("\n")
+        field = TextFieldValue(all, TextRange(all.length))
+        scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
+    }
+
     fun send(said: String? = null) {
-        val t = (said ?: text).trim()
+        val t = said?.trim() ?: replyText(form?.asks.orEmpty(), picked, photo != null, text)
         val img = if (said != null) null else photo
         if (t.isEmpty() && img == null) return
         val previous = plan
@@ -285,7 +297,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                 field = TextFieldValue(t, TextRange(t.length))
                 scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
             })
-            else PlanResult(pl, onShift = ::shift, onNotEating = ::notEating, onAnswer = { send(it) },
+            else PlanResult(pl, onShift = ::shift, onNotEating = ::notEating,
                 coach = { cv -> CoachView.of(pl.coach)?.let { v ->
                     CoachBlock(v, pl.coachKept, rough = cv.rough && (cv.asks.isNotEmpty() || cv.need != null), busy = coachBusy,
                         noWalk = noWalk, onUse = ::coachApply, onKeep = ::coachKeep, onChange = ::coachChange,
@@ -293,17 +305,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                         onNoWalk = { noWalk = true; scope.launch { runCatching { api.coachChoice(pl.session, "no_walk") } } })
                 } },
                 onStarted = ::started, focusBolus = start?.bolus != null,
-                onPhoto = { camera.launch(shot.first) },
-                onWeight = { what ->
-                    val t = "${what.replaceFirstChar { it.uppercase() }}: "
-                    field = TextFieldValue(t, TextRange(t.length))
-                    scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
-                },
-                onFix = { t ->
-                    val s = t.replaceFirstChar { it.uppercase() }
-                    field = TextFieldValue(s, TextRange(s.length))
-                    scope.launch { kotlinx.coroutines.delay(100); runCatching { focus.requestFocus() } }
-                })
+                onFix = { t -> prefill(t.replaceFirstChar { it.uppercase() }) })
             Spacer(Modifier.height(12.dp))
         }
 
@@ -312,23 +314,29 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                 reply = run.reply, serverExpected = run.expected, onCancel = { PlanRun.cancel(c) })
             return@Column
         }
-        photo?.let { b ->
-            Row(verticalAlignment = Alignment.Top) {
-                Image(b.asImageBitmap(), null, Modifier.weight(1f).heightIn(max = 200.dp).clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop)
-                IconButton(onClick = { photo = null }) { Icon(Icons.Default.Close, "Remove photo") }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        if (pl != null) {
+        val asking = form != null && form.hasForm
+        if (pl != null && !asking) {
             Text(if (pl.menu != null) "Something else?" else if (courseNumber(pl) != null) "Change this course" else "Change this plan", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp))
         }
-        val canSend = text.isNotBlank() || photo != null
+        val canSend = text.isNotBlank() || photo != null || picked.isNotEmpty()
         val cs = MaterialTheme.colorScheme
-        // One composer card: the words, then photo / mic on the left and Plan it on the right.
+        // One composer card: the planner's questions if it has any, the photo, the words, then photo / mic on the left and Plan it on the right.
         Surface(shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column {
+                if (form != null && asking) {
+                    Questions(form, picked, hasPhoto = photo != null, onPick = { picked = it },
+                        onPhoto = { camera.launch(shot.first) },
+                        onWeight = { what -> prefill("${what.replaceFirstChar { it.uppercase() }}: ") })
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.4f))
+                }
+                photo?.let { b ->
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
+                        Image(b.asImageBitmap(), "Photo to send", Modifier.weight(1f).heightIn(max = 200.dp).clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop)
+                        IconButton(onClick = { photo = null }) { Icon(Icons.Default.Close, "Remove photo") }
+                    }
+                }
                 TextField(field, { field = it; voiceBase = null }, Modifier.fillMaxWidth().focusRequester(focus),
                     minLines = if (pl == null) 2 else 1, maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge,
@@ -343,6 +351,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                             voice.listening -> "Listening…"
                             pl == null -> "A chicken sandwich and Taytos, or a restaurant"
                             pl.menu != null -> "What you'll have, or what you don't fancy"
+                            asking -> "Anything to add or change?"
                             else -> "Answer or change it, like a 30g bag"
                         }, color = cs.onSurfaceVariant.copy(alpha = 0.6f))
                     },
@@ -361,7 +370,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { send() }, enabled = canSend, modifier = Modifier.height(44.dp),
                         contentPadding = PaddingValues(start = 18.dp, end = 14.dp)) {
-                        Text(if (pl != null) "Send" else "Plan it", style = MaterialTheme.typography.titleSmall)
+                        Text(if (pl == null) "Plan it" else if (pl.menu != null) "Send" else "Update plan", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp))
                     }
@@ -596,7 +605,7 @@ private fun PlanProgress(asking: String, stages: List<String>, startedAt: Long, 
                 Text("%d:%02d".format(secs / 60, secs % 60), style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurfaceVariant)
             }
-            Text(asking.lines().last(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            Text(asking.lines().filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             LinearProgressIndicator(progress = { bar }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(6.dp)
                 .clip(RoundedCornerShape(3.dp)))
@@ -653,25 +662,26 @@ internal fun armPlan(c: android.content.Context, pl: Plan) {
     }
 }
 
-/** The quiet card under the CamAPS card: outlined, no fill colour of its own, so the plan stays the one accent. */
-@Composable
-private fun QuietCard(content: @Composable () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) { content() }
-    }
-}
+/** True for an answer that means a photo ("Add a photo", or "Sending a photo" from an older server): it opens the camera. */
+internal fun isPhotoOption(o: String) = o.contains("photo", ignoreCase = true)
 
-/** The planner's questions as tappable answers. One question sends on the tap; several collect the taps
- *  and send them together. A photo or weight ask gets its own button. Sits right under the CamAPS card. */
+/**
+ * Everything on the form as one message: a line for each question he ticked, then his own words. A photo answers the
+ * question that asked for one, unless he ticked something else there. Pure (tests).
+ */
+internal fun replyText(asks: List<Ask>, picked: Map<Int, String>, hasPhoto: Boolean, typed: String): String =
+    (asks.mapIndexedNotNull { i, a ->
+        picked[i]?.let { "${a.q} $it" } ?: if (hasPhoto && a.options.any(::isPhotoOption)) "${a.q} Photo attached" else null
+    } + typed.trim()).filter { it.isNotBlank() }.joinToString("\n")
+
+/** The planner's questions as tappable answers, at the top of the composer card. Taps only tick: the card's one
+ *  button sends them with whatever he typed and any photo. A photo answer opens the camera. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Questions(cv: CamapsView, onAnswer: (String) -> Unit, onPhoto: () -> Unit, onWeight: (String) -> Unit) {
+private fun Questions(cv: CamapsView, picked: Map<Int, String>, hasPhoto: Boolean, onPick: (Map<Int, String>) -> Unit,
+                      onPhoto: () -> Unit, onWeight: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    if (cv.asks.isEmpty() && cv.need == null) return
-    var picked by remember(cv) { mutableStateOf(mapOf<Int, String>()) }
-    QuietCard {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
         if (cv.rough) {
             Text("Rough guess" + (cv.range?.let { ": $it" } ?: ""), style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
@@ -680,38 +690,34 @@ private fun Questions(cv: CamapsView, onAnswer: (String) -> Unit, onPhoto: () ->
         } else {
             Text("To firm it up", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         }
+        if (cv.asks.isEmpty()) cv.question?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
+        }
         cv.asks.forEachIndexed { i, a ->
             Text(a.q, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = if (i == 0 && !cv.rough) 2.dp else 10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 a.options.forEach { o ->
-                    FilterChip(selected = picked[i] == o, label = { Text(o) }, onClick = {
-                        if (cv.asks.size == 1 && cv.need == null) onAnswer("${a.q} $o")
-                        else picked = if (picked[i] == o) picked - i else picked + (i to o)
-                    }, modifier = Modifier.heightIn(min = 40.dp))
+                    if (isPhotoOption(o)) FilterChip(selected = hasPhoto && picked[i] == null,
+                        label = { Text(if (hasPhoto) "Photo added" else "Add a photo") },
+                        onClick = { onPick(picked - i); if (!hasPhoto) onPhoto() }, modifier = Modifier.heightIn(min = 40.dp))
+                    else FilterChip(selected = picked[i] == o, label = { Text(o) },
+                        onClick = { onPick(if (picked[i] == o) picked - i else picked + (i to o)) },
+                        modifier = Modifier.heightIn(min = 40.dp))
                 }
             }
         }
-        val need = cv.need
-        val many = cv.asks.size > 1 || (cv.asks.isNotEmpty() && need != null)
-        if (need != null || many) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (need != null) {
-                    if (need.startsWith("photo", true)) OutlinedButton(onClick = onPhoto) {
-                        Icon(painterResource(R.drawable.sc_camera), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add a photo")
-                    }
-                    else OutlinedButton(onClick = { onWeight(need) }) {
-                        Text("Give the ${need.removePrefix("weight of ").let { "weight of $it" }}", maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-                if (many) FilledTonalButton(onClick = {
-                    onAnswer(cv.asks.mapIndexedNotNull { i, a -> picked[i]?.let { "${a.q} $it" } }.joinToString(" "))
-                }, enabled = picked.isNotEmpty()) { Text("Update the plan") }
+        cv.need?.let { need ->
+            if (!need.startsWith("photo", true)) OutlinedButton(onClick = { onWeight(need) }, modifier = Modifier.padding(top = 10.dp)) {
+                Text("Give the ${need.removePrefix("weight of ").let { "weight of $it" }}", maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
             }
+            else if (!hasPhoto && cv.asks.none { it.options.any(::isPhotoOption) })
+                OutlinedButton(onClick = onPhoto, modifier = Modifier.padding(top = 10.dp)) {
+                    Icon(painterResource(R.drawable.sc_camera), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add a photo")
+                }
         }
     }
 }
@@ -740,13 +746,12 @@ private fun NothingToDo(cv: CamapsView) {
 /**
  * The plan, calm (Alan, 16 Nov 2026: "it's still overwhelming often"). One accent block: the CamAPS
  * card, with the eating time as its header, the bolus grams as the biggest thing on the page, the
- * other steps as quiet rows and Open CamAPS inside it. Questions sit right under it in a plain
- * outlined card. Reminders and the breakdown are behind Details further down ([PlanDetails]).
+ * other steps as quiet rows and Open CamAPS inside it. Questions sit right under it, at the top of
+ * the composer card. Reminders and the breakdown are behind Details further down ([PlanDetails]).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Unit, onAnswer: (String) -> Unit = {},
-                       onPhoto: () -> Unit = {}, onWeight: (String) -> Unit = {}, onStarted: () -> Unit = {},
+private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Unit, onStarted: () -> Unit = {},
                        focusBolus: Boolean = false, coach: @Composable (CamapsView) -> Unit = {},
                        onFix: (String) -> Unit = {}) {
     val c = LocalContext.current
@@ -854,15 +859,6 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
     remember(pl.visual) { MealTimeline.of(pl.visual) }?.let { tv ->
         val gap = if (pl.bolusInMin != null && pl.eatInMin != null) pl.bolusInMin - pl.eatInMin else null
         TimelineCard(tv, if (pl.startedAt > 0) pl.startedAt else pl.eatAt, gap, onFix)
-    }
-
-    if (cv.asks.isNotEmpty() || cv.need != null) Questions(cv, onAnswer, onPhoto, onWeight)
-    else cv.question?.let { q ->
-        QuietCard {
-            Text("To firm it up", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-            Text(q, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 2.dp))
-        }
     }
 }
 

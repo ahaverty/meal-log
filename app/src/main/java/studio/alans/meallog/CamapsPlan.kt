@@ -71,6 +71,8 @@ data class CamapsView(val glucose: String?, val mealType: String?, val steps: Li
                       /** Nothing to enter or set: 0 g, no Boost or Ease-off, no check (11 Dec 2026, two neat whiskeys). */
                       val nothing: Boolean = false) {
     val rough: Boolean get() = confidence == "low"
+    /** Something to answer: the questions show at the top of the composer. */
+    val hasForm: Boolean get() = asks.isNotEmpty() || need != null || !question.isNullOrBlank()
 }
 
 data class Ask(val q: String, val options: List<String>)
