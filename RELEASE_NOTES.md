@@ -7,7 +7,9 @@
 3. In Meal Log: allow **Display over other apps** and notifications, and fill in Settings with your
    meal server (see the README).
 
-**New in v0.32.0:** **One form for changing a plan.** The planner's questions, your own words and a photo now sit in one card with one button, Update plan, which sends all of it together. Before, each button sent only its own half. "Add a photo" opens the camera, and tapping a question or a Timeline food no longer wipes what you had typed.
+**New in v0.33.0:** **Run in CamAPS includes a Boost or Ease-off that starts later.** With FX Watcher 3.28.0 or later, a plan's later Boost or Ease-off (up to 8 hours ahead) is planned in CamAPS itself with its start time when you tap Run, instead of being listed under "do these yourself". The card says "Boost 19:40 to 21:40 is planned in CamAPS for you", and FX Watcher's Run screen shows the times before you confirm. With an older FX Watcher it is still left out and listed.
+
+**v0.32.0:** **One form for changing a plan.** The planner's questions, your own words and a photo now sit in one card with one button, Update plan, which sends all of it together. Before, each button sent only its own half. "Add a photo" opens the camera, and tapping a question or a Timeline food no longer wipes what you had typed.
 
 **v0.31.1:** Opening the planner with the phone locked (the assistant's meal button) now says "Unlock to plan your meal", keeps the screen on for a minute and asks for your unlock, then carries on with what you said. Before, the app opened behind the lock screen and the display went off. Coming back from CamAPS's chart with the phone lying flat no longer leaves Meal Log sideways.
 

@@ -20,10 +20,36 @@ class FxRunTest {
         assertTrue(r.hasMeal)
     }
 
-    @Test fun aBoostThatStartsLaterIsLeftOutAndListed() {
-        val r = FxRunPlan.build(cv(st(CamapsStep.Kind.Bolus, "Bolus", "45 g"), st(CamapsStep.Kind.Mode, "Boost", "20:30 to 22:30")), now, "k")
+    @Test fun aBoostThatStartsLaterIsPlannedWithItsStartTime() {
+        val r = FxRunPlan.build(cv(st(CamapsStep.Kind.Bolus, "Bolus", "45 g"), st(CamapsStep.Kind.Mode, "Boost", "19:40 to 21:40")), now, "k", laterOk = true)
+        assertEquals("BOOST:120@19:40;MEAL:45", r.steps)
+        assertTrue(r.notIncluded.isEmpty())
+        assertEquals("Boost 19:40 to 21:40", r.later)
+    }
+
+    @Test fun anEaseOffPastMidnightKeepsItsClock() {
+        val r = FxRunPlan.build(cv(st(CamapsStep.Kind.Mode, "Ease-off", "23:30 to 01:00")), 22 * 60, "k", laterOk = true)
+        assertEquals("EASE:90@23:30", r.steps)
+        assertEquals("Ease-off 23:30 to 01:00", r.later)
+    }
+
+    @Test fun anOlderFxWatcherStillGetsTheLaterOneLeftOutAndListed() {
+        val r = FxRunPlan.build(cv(st(CamapsStep.Kind.Bolus, "Bolus", "45 g"), st(CamapsStep.Kind.Mode, "Boost", "20:30 to 22:30")), now, "k", laterOk = false)
         assertEquals("MEAL:45", r.steps)
         assertEquals(listOf("Boost 20:30 to 22:30"), r.notIncluded)
+        assertEquals(null, r.later)
+    }
+
+    @Test fun moreThanEightHoursAheadIsLeftOut() {
+        val r = FxRunPlan.build(cv(st(CamapsStep.Kind.Mode, "Boost", "20:30 to 22:30")), 11 * 60, "k", laterOk = true)
+        assertEquals("", r.steps)
+        assertEquals(listOf("Boost 20:30 to 22:30"), r.notIncluded)
+    }
+
+    @Test fun aBoostAboutNowIsStillNow() {
+        val r = FxRunPlan.build(cv(st(CamapsStep.Kind.Mode, "Boost", "11:50 to 12:50")), now, "k", laterOk = true)
+        assertEquals("BOOST:60", r.steps)
+        assertEquals(null, r.later)
     }
 
     @Test fun untilEndStartsNow() {

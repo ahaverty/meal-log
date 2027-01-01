@@ -168,7 +168,7 @@ fun PlanScreen(start: PlanStart?, go: (Page) -> Unit = {}) {
             val cal = java.util.Calendar.getInstance()
             val key = pl.asked.lines().first() + "|" + (pl.session ?: "") + "|" + pl.madeAt
             error = FxRunPlan.open(c, FxRunPlan.build(Camaps.view(pl), cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
-                cal.get(java.util.Calendar.MINUTE), key))
+                cal.get(java.util.Calendar.MINUTE), key, FxRunPlan.laterSupported(c)))
         }
         when (start?.ate) {
             "all" -> BolusCheck.setAte(c, "all")
@@ -815,7 +815,8 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
             }
             val planKey = pl.asked.lines().first() + "|" + (pl.session ?: "") + "|" + pl.madeAt
             fun nowMin(): Int { val cal = java.util.Calendar.getInstance(); return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE) }
-            val fx = remember(pl, cv) { FxRunPlan.build(cv, nowMin(), planKey) }
+            val laterOk = remember { FxRunPlan.laterSupported(c) }
+            val fx = remember(pl, cv) { FxRunPlan.build(cv, nowMin(), planKey, laterOk) }
             if (delivered) {
                 Text("Bolus delivered at " + Api.hhmm(lastBolus.first),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
@@ -826,10 +827,15 @@ private fun PlanResult(pl: Plan, onShift: (Long) -> Unit, onNotEating: () -> Uni
             } else if (fx.hasSteps) {
                 // built again at the tap, so "Boost starts now" is judged by the time it is tapped
                 // the live check said add glucose (rule 3): the run taps glucose in the calculator too
-                Button(onClick = { msg = FxRunPlan.open(c, FxRunPlan.build(cv, nowMin(), planKey).let { r ->
+                Button(onClick = { msg = FxRunPlan.open(c, FxRunPlan.build(cv, nowMin(), planKey, laterOk).let { r ->
                     if (BolusCheck.cached(c)?.tap == true && BolusCheck.forPlan(c, pl) != null) r.copy(correction = r.hasMeal) else r }) },
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp).height(56.dp)) {
                     Text(if (fx.onlyMeal) "Fill CamAPS bolus calculator" else if (fx.hasMeal) "Run in CamAPS, end at the bolus calculator" else "Run in CamAPS", style = MaterialTheme.typography.titleSmall)
+                }
+                fx.later?.let {
+                    Text("$it is planned in CamAPS for you, it starts by itself",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
                 }
                 if (fx.notIncluded.isNotEmpty()) {
                     Text("Not included, do these yourself: " + fx.notIncluded.joinToString(", "),

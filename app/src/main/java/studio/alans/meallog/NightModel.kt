@@ -92,7 +92,7 @@ object NightModel {
         if (steps.isEmpty()) return
         val cal = java.util.Calendar.getInstance()
         val r = FxRunPlan.build(CamapsView(null, null, steps, null),
-            cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE), key)
+            cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE), key, FxRunPlan.laterSupported(c))
         if (r.hasSteps && FxRunPlan.open(c, r) == null) return
         Camaps.openSteps(c, title, steps)
     }
